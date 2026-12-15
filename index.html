@@ -191,6 +191,8 @@ tr.dup td{opacity:.55}
 .rulebar small{opacity:.8}
 .ed{cursor:pointer;border-radius:6px}.ed:hover{background:var(--soft)}
 .lnk{background:none;border:0;padding:0;margin:0;min-height:0;text-align:left;cursor:pointer;font:inherit;color:inherit}.lnk:hover{text-decoration:underline}
+.alist li.acc-on{background:var(--soft);box-shadow:inset 3px 0 0 var(--blue);padding-left:8px}
+.seg .dot{margin-right:6px}
 .subr td{font-size:14px;color:var(--mute)}
 .srow{display:flex;justify-content:space-between;gap:10px;padding:4px 0 4px 22px;font-size:14px;color:var(--mute);cursor:pointer;border-bottom:1px dashed var(--line)}.srow:hover{color:var(--ink)}
 .ecr.sub{padding-left:18px}
@@ -313,9 +315,10 @@ function autoCat(desc,amt){
   return amt>=0?'outrasr':'outros';
 }
 function kwOf(desc){const w=nd(desc).split(' ').filter(x=>x.length>1&&!STOP.has(x)&&!/^\d+$/.test(x));if(!w.length)return nd(desc).slice(0,14);return w[0].length>=4?w[0]:w.slice(0,2).join(' ')}
-const monthTx=m=>S.tx.filter(t=>t.date.startsWith(m));
-function totals(m){let inc=0,exp=0;for(const t of monthTx(m)){const k=kindOf(t.cat);if(k==='r')inc+=t.amt;else if(k==='d')exp-=t.amt}return{inc,exp}}
-function spentBy(m){const o={};for(const t of monthTx(m))if(kindOf(t.cat)==='d')o[t.cat]=(o[t.cat]||0)-t.amt;return o}
+const monthTx=(m,acc)=>S.tx.filter(t=>t.date.startsWith(m)&&(!acc||t.acc===acc));
+let sumAcc='';
+function totals(m,acc){let inc=0,exp=0;for(const t of monthTx(m,acc)){const k=kindOf(t.cat);if(k==='r')inc+=t.amt;else if(k==='d')exp-=t.amt}return{inc,exp}}
+function spentBy(m,acc){const o={};for(const t of monthTx(m,acc))if(kindOf(t.cat)==='d')o[t.cat]=(o[t.cat]||0)-t.amt;return o}
 const balance=a=>r2((a.initial||0)+S.tx.reduce((s,t)=>t.acc===a.id?s+t.amt:s,0));
 const bankCol=a=>(BANKS[a.bank]||['', '#6b7280'])[1];
 const bankName=c=>(BANKS[c]||['Outro banco'])[0];
@@ -515,29 +518,32 @@ const accName=id=>{const a=S.accounts.find(x=>x.id===id);return a?a.name:'—'};
 
 function vSum(){
   if(!S.accounts.length&&!S.tx.length)return`<div class="empty"><h2>Comece pelo extrato do seu banco</h2><p>Baixe o extrato em OFX ou CSV no app do banco e arraste aqui. As contas são criadas sozinhas e cada gasto já entra na categoria certa.</p><a class="primary" href="#importar">Importar extrato</a></div>`;
-  const {inc,exp}=totals(month),mt=monthTx(month);
+  if(sumAcc&&!S.accounts.some(a=>a.id===sumAcc))sumAcc='';
+  const A=sumAcc,selA=S.accounts.find(a=>a.id===A);
+  const {inc,exp}=totals(month,A),mt=monthTx(month,A);
   const bud=mains('d').reduce((s,c)=>s+(+c.budget||0),0);
-  const total=S.accounts.reduce((s,a)=>s+balance(a),0);
+  const total=(selA?[selA]:S.accounts).reduce((s,a)=>s+balance(a),0);
   const mn=mName(month);
   let head,sub='';
   if(!mt.length)head=`Nenhum lançamento em ${mn}`;
   else if(bud>0){head=`Você gastou ${fmt(exp)} dos ${fmt(bud)} planejados para ${mn}`;const left=bud-exp;sub=left>=0?`Ainda cabem <b class="ok">${fmt(left)}</b> no orçamento do mês.`:`O mês passou <b>${fmt(-left)}</b> do planejado.`}
   else{head=`Em ${mn} entraram ${fmt(inc)} e saíram ${fmt(exp)}`;sub=`Defina limites na aba <a href="#orcamento">Orçamento</a> para acompanhar cada categoria.`}
   const res=inc-exp;
-  const sp=rollup(spentBy(month));
+  const sp=rollup(spentBy(month,A));
   const cats=mains('d').filter(c=>((sp[c.id]||0)>0.004||(+c.budget||0)>0)).sort((a,b)=>(sp[b.id]||0)-(sp[a.id]||0));
   const mx=Math.max(1,...cats.map(c=>Math.max(sp[c.id]||0,+c.budget||0)));
   const bars=cats.map(c=>{const s=sp[c.id]||0,b=+c.budget||0,over=b>0&&s>b;return`<div class="cb" data-act="gocat" data-id="${esc(c.id)}"><div class="cbh"><span><i class="dot" style="background:${esc(c.color)}"></i>${esc(c.name)}</span><span class="${over?'neg':''}">${fmt(s)}${b?` <small>de ${fmt(b)}</small>`:''}</span></div><div class="track"><b style="width:${Math.max(0,s)/mx*100}%;background:${over?'var(--red)':esc(c.color)}"></b>${b?`<em style="left:${b/mx*100}%"></em>`:''}</div></div>`}).join('')||'<p class="note">Sem despesas neste mês.</p>';
-  const ms=Array.from({length:6},(_,i)=>addM(month,i-5));const T=ms.map(totals);const mx2=Math.max(1,...T.flatMap(t=>[t.inc,t.exp]));
+  const ms=Array.from({length:6},(_,i)=>addM(month,i-5));const T=ms.map(m=>totals(m,A));const mx2=Math.max(1,...T.flatMap(t=>[t.inc,t.exp]));
   const cols=ms.map((m,i)=>`<div class="col${m===month?' on':''}" data-act="gomonth" data-id="${m}" title="${mName(m)}: receitas ${fmt(T[i].inc)}, despesas ${fmt(T[i].exp)}"><div class="pair"><b class="in" style="height:${Math.max(0,T[i].inc)/mx2*100}%"></b><b class="out" style="height:${Math.max(0,T[i].exp)/mx2*100}%"></b></div><span>${mShort(m)}</span></div>`).join('');
-  const accs=S.accounts.map(a=>{const b=balance(a);return`<li><span><i class="dot" style="background:${bankCol(a)}"></i>${esc(a.name)}<small>${esc(bankName(a.bank))} · ${a.type==='cartao'?'cartão de crédito':'conta'}</small></span><strong class="${b<0?'neg':''}">${fmt(b)}</strong></li>`}).join('');
+  const accs=S.accounts.map(a=>{const b=balance(a);return`<li class="ed${a.id===A?' acc-on':''}" data-act="sumacc" data-id="${esc(a.id)}" title="Ver só esta conta"><span><i class="dot" style="background:${bankCol(a)}"></i>${esc(a.name)}<small>${esc(bankName(a.bank))} · ${a.type==='cartao'?'cartão de crédito':'conta'}</small></span><strong class="${b<0?'neg':''}">${fmt(b)}</strong></li>`}).join('');
   const rec=[...mt].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(t=>`<li class="ed" data-act="edittx" data-id="${esc(t.id)}" tabindex="0"><span>${esc(t.desc)}<small>${dBR(t.date)} · ${esc(catLabel(t.cat))} · ${esc(accName(t.acc))}</small></span><strong class="${t.amt<0?'neg':'pos'}">${fmt(t.amt)}</strong></li>`).join('');
-  return`<section class="sec"><h2 class="headline">${head}</h2>${sub?`<p class="sub">${sub}</p>`:''}
-  <div class="kpis"><div class="kpi"><span>Saldo nas contas</span><strong class="${total<0?'neg':''}">${fmt(total)}</strong></div><div class="kpi"><span>Receitas do mês</span><strong class="pos">${fmt(inc)}</strong></div><div class="kpi"><span>Despesas do mês</span><strong class="neg">${fmt(exp)}</strong></div><div class="kpi"><span>Resultado</span><strong class="${res<0?'neg':'pos'}">${fmt(res)}</strong></div></div></section>
+  const pick=S.accounts.length>1?`<div class="seg" role="group" aria-label="Ver por conta"><button type="button" class="${A?'':'on'}" data-act="sumacc" data-id="">Todas as contas</button>${S.accounts.map(a=>`<button type="button" class="${a.id===A?'on':''}" data-act="sumacc" data-id="${esc(a.id)}"><i class="dot" style="background:${bankCol(a)}"></i>${esc(a.name)}</button>`).join('')}</div>`:'';
+  return`<section class="sec">${pick}<h2 class="headline">${selA?`<span class="note" style="display:block;font-size:16px;font-weight:400;margin-bottom:6px">${esc(selA.name)}</span>`:''}${head}</h2>${sub?`<p class="sub">${sub}</p>`:''}
+  <div class="kpis"><div class="kpi"><span>${selA?'Saldo de '+esc(selA.name):'Saldo de todas as contas'}</span><strong class="${total<0?'neg':''}">${fmt(total)}</strong></div><div class="kpi"><span>Receitas do mês</span><strong class="pos">${fmt(inc)}</strong></div><div class="kpi"><span>Despesas do mês</span><strong class="neg">${fmt(exp)}</strong></div><div class="kpi"><span>Resultado</span><strong class="${res<0?'neg':'pos'}">${fmt(res)}</strong></div></div></section>
   <section class="sec grid2"><div class="panel"><h3>Para onde foi o dinheiro</h3>${bars}</div>
   <div class="panel"><h3>Últimos 6 meses</h3><div class="cols">${cols}</div><p class="legend"><i class="sw in"></i>receitas<i class="sw out"></i>despesas</p>
-  <h3 style="margin-top:32px">Contas</h3><ul class="alist">${accs||'<li class="note">Nenhuma conta ainda.</li>'}</ul></div></section>
-  <section class="sec"><h3>Lançamentos recentes</h3><p class="note" style="margin:-8px 0 6px">Clique num lançamento para editar.</p><ul class="alist">${rec||'<li class="note">Nada neste mês.</li>'}</ul><p><a href="#lancamentos">Ver todos os lançamentos →</a></p></section>`;
+  <h3 style="margin-top:32px">Contas <small class="note" style="font-weight:400;font-size:13px">clique para ver só uma</small></h3><ul class="alist">${accs||'<li class="note">Nenhuma conta ainda.</li>'}</ul></div></section>
+  <section class="sec"><h3>Lançamentos recentes</h3><p class="note" style="margin:-8px 0 6px">Clique num lançamento para editar.</p><ul class="alist">${rec||'<li class="note">Nada neste mês.</li>'}</ul><p><a data-act="sumtx" href="#lancamentos">Ver todos os lançamentos →</a></p></section>`;
 }
 
 function vTx(){
@@ -861,6 +867,8 @@ document.addEventListener('click',e=>{
   else if(a==='deltx'){const t=S.tx.find(x=>x.id===id);if(!t)return;S.tx=S.tx.filter(x=>x.id!==id);touch(t.date.slice(0,7));fillTx();toast('Lançamento excluído')}
   else if(a==='catcancel'){closeCatDlg(true)}
   else if(a==='edittx'){openTx(id)}
+  else if(a==='sumacc'){sumAcc=sumAcc===id&&id?'':id;render()}
+  else if(a==='sumtx'){F.acc=sumAcc}
   else if(a==='lock'){if(S.lock)lockNow()}
   else if(a==='logout'){if(fbAuth){flush().finally(()=>fbAuth.signOut().then(()=>location.reload()))}}
   else if(a==='lgmode'){setLoginMode(id)}
