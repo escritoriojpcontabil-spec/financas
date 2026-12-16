@@ -196,6 +196,25 @@ tr.dup td{opacity:.55}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:4px}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:14px;min-height:40px;background:var(--bg)}
 .chip input{width:18px;height:18px}.chip small{color:var(--mute)}.chip.on{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,var(--bg))}
+.printonly{display:none}
+@media print{
+  :root{color-scheme:light!important}
+  @page{size:A4 landscape;margin:10mm}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{background:#fff!important;color:#000!important;font-size:11pt}
+  .top,.demo,#toast,.modal,#rulebar,#lock,#login,.rctl,.seg,.chips,.inline,button,.ghost,.primary,.filebtn,.legend+p:empty{display:none!important}
+  main{padding:0!important}.wrap{max-width:none!important;padding:0!important}
+  .printonly{display:block!important}.printhead{font-size:10pt;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:12px}
+  .headline{font-size:22pt!important}.sec{margin-bottom:16px!important}
+  .scroll{overflow:visible!important}
+  table{font-size:8.5pt}.heat th,.heat td{padding:3px 5px}
+  .heat td:first-child,.heat th:first-child{position:static!important}
+  tr,.brow,.panel,.kpis{break-inside:avoid}
+  .grid2{grid-template-columns:1fr 1fr!important;gap:18px!important}
+  .cols.big{height:150px!important}
+  a{color:#000;text-decoration:none}
+  body.print-apoio main>section:not(#apoio),body.print-apoio main>.printhead~section:not(#apoio){display:none!important}
+}
 .subr td{font-size:14px;color:var(--mute)}
 .srow{display:flex;justify-content:space-between;gap:10px;padding:4px 0 4px 22px;font-size:14px;color:var(--mute);cursor:pointer;border-bottom:1px dashed var(--line)}.srow:hover{color:var(--ink)}
 .ecr.sub{padding-left:18px}
@@ -604,8 +623,9 @@ function vRep(){
   const perO=[['1','Mês selecionado'],['3','Últimos 3 meses'],['6','Últimos 6 meses'],['12','Últimos 12 meses'],['ano','Ano até o mês'],['tudo','Todo o período']].map(([v,l])=>`<option value="${v}"${RP.per===v?' selected':''}>${l}</option>`).join('');
   const accO='<option value="">Todas as contas</option>'+S.accounts.map(a=>`<option value="${esc(a.id)}"${RP.acc===a.id?' selected':''}>${esc(a.name)}</option>`).join('');
   const res=tR-tD;
-  return`<section class="sec"><h2 class="headline" style="font-size:clamp(28px,3.8vw,42px)">${tD||tR?`Entraram ${fmt(tR)} e saíram ${fmt(tD)} de ${per}`:'Sem lançamentos neste período'}</h2>
-  <div class="rctl"><label class="fld">Período (até ${mName(month)})<select id="rper">${perO}</select></label><label class="fld">Conta bancária<select id="racc">${accO}</select></label><button class="ghost" data-act="repcopy">Copiar relatório (planilha)</button></div>
+  const now=new Date();
+  return`<div class="printonly printhead"><b>Orçamento pessoal · Relatório</b> · Período: ${per} · ${RP.acc?'Conta: '+esc(accName(RP.acc)):'Todas as contas'} · Gerado em ${pad(now.getDate())}/${pad(now.getMonth()+1)}/${now.getFullYear()}</div><section class="sec"><h2 class="headline" style="font-size:clamp(28px,3.8vw,42px)">${tD||tR?`Entraram ${fmt(tR)} e saíram ${fmt(tD)} de ${per}`:'Sem lançamentos neste período'}</h2>
+  <div class="rctl"><label class="fld">Período (até ${mName(month)})<select id="rper">${perO}</select></label><label class="fld">Conta bancária<select id="racc">${accO}</select></label><button class="ghost" data-act="repcopy">Copiar relatório (planilha)</button><button class="ghost" data-act="print">🖨 Imprimir / PDF</button></div>
   <div class="kpis"><div class="kpi"><span>Receitas</span><strong class="pos">${fmt(tR)}</strong></div><div class="kpi"><span>Despesas</span><strong class="neg">${fmt(tD)}</strong></div><div class="kpi"><span>Resultado</span><strong class="${res<0?'neg':'pos'}">${fmt(res)}</strong></div><div class="kpi"><span>${nM>1?'Média de despesas/mês':'Maior despesa'}</span><strong>${nM>1?fmt(tD/nM):esc(D[0]?D[0].name:'—')}</strong></div></div></section>
   <section class="sec grid2">${block(D,tD,'Despesas por grupo','despesas','Nenhuma despesa no período.')}${block(Rc,tR,'Receitas por grupo','receitas','Nenhuma receita no período.')}</section>
   <section class="sec grid2"><div class="panel"><h3>Receitas × despesas mês a mês</h3>${cols}</div><div class="panel"><h3>Resultado por mês</h3>${mtab}</div></section>
@@ -747,7 +767,7 @@ function vApoio(ms,L){
     const P=L.filter(t=>t.cat==='outros'||t.cat==='outrasr').sort((a,b)=>Math.abs(b.amt)-Math.abs(a.amt));const tot=P.reduce((a,t)=>a+Math.abs(t.amt),0);
     body=`<p class="note">${P.length} lançamento${P.length===1?'':'s'} em "Outros gastos" ou "Outras receitas" (${fmt(tot)}). Clique em cada um para escolher o grupo certo.</p><table class="stack">${txHead}<tbody>${P.slice(0,200).map(rowE).join('')||'<tr><td colspan="5" class="note">Tudo classificado. 👍</td></tr>'}</tbody></table>`;
   }
-  return`<section class="sec" id="apoio"><h3>Relatórios de apoio</h3><div class="seg">${subs.map(([k,l])=>`<button type="button" class="${RP.sub===k?'on':''}" data-act="repsub" data-id="${k}">${l}</button>`).join('')}</div>${body}</section>`;
+  return`<section class="sec" id="apoio"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center"><h3 style="margin:0">Relatórios de apoio</h3><button type="button" class="ghost" data-act="print" data-id="apoio">🖨 Imprimir este relatório / PDF</button></div><p class="printonly" style="margin:6px 0 0">${esc((subs.find(x=>x[0]===RP.sub)||[])[1]||"")}</p><div class="seg">${subs.map(([k,l])=>`<button type="button" class="${RP.sub===k?'on':''}" data-act="repsub" data-id="${k}">${l}</button>`).join('')}</div>${body}</section>`;
 }
 let pkSel=null;
 function openPk(sel){pkSel=sel;$('#pkq').value='';fillPk();$('#pk').hidden=false;$('#pkq').focus();const on=$('#pkl .on');if(on)on.scrollIntoView({block:'center'})}
@@ -914,6 +934,7 @@ document.addEventListener('click',e=>{
   else if(a==='grpk'){RP.gk=id;RP.gsel='';render();const ap=$('#apoio');if(ap)ap.scrollIntoView({block:'start'})}
   else if(a==='grpsel'){RP.gsel=RP.gsel===id?'':id;const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(a==='gpall'||a==='gpnone'){const p=gpick[RP.gk];if(a==='gpall')(window.__gpAvail||[]).forEach(x=>p.add(x));else p.clear();saveGp();const y=window.scrollY;render();window.scrollTo(0,y)}
+  else if(a==='print'){if(window.self!==window.top){toast('Aqui dentro do Claude a impressão é bloqueada. Abra o site financas.jpconsultoriacontabil.com.br para imprimir ou salvar em PDF.');return}document.body.classList.toggle('print-apoio',id==='apoio');setTimeout(()=>{try{window.print()}catch(err){toast('Não consegui abrir a impressão neste navegador.')}},50)}
   else if(a==='grpcopy'){try{navigator.clipboard.writeText(window.__grpCSV()).then(()=>toast('Tabela copiada: cole no Excel ou Google Planilhas'),()=>toast('Não consegui copiar neste navegador'))}catch(err){toast('Não consegui copiar neste navegador')}}
   else if(a==='repsub'){RP.sub=id;render();const ap=$('#apoio');if(ap)ap.scrollIntoView({block:'start'})}
   else if(a==='repfav'){F.q=id;F.cat='';F.acc=RP.acc;F.all=RP.per!=='1';location.hash='#lancamentos'}
@@ -1054,6 +1075,7 @@ document.addEventListener('dragover',e=>{if(e.dataTransfer&&[...e.dataTransfer.t
 document.addEventListener('dragleave',e=>{const d=$('#drop');if(d&&!e.relatedTarget)d.classList.remove('over')});
 document.addEventListener('drop',e=>{if(!e.dataTransfer||!e.dataTransfer.files.length)return;e.preventDefault();const d=$('#drop');if(d)d.classList.remove('over');readFiles([...e.dataTransfer.files])});
 window.addEventListener('hashchange',route);
+window.addEventListener('afterprint',()=>document.body.classList.remove('print-apoio'));
 
 loadDemo();$('#demo').hidden=false;route();status();
 boot();initDesk();
