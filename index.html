@@ -563,7 +563,7 @@ function fillTx(){
   $('#txb').innerHTML=L.slice(0,500).map(t=>{const a=S.accounts.find(x=>x.id===t.acc);return`<tr><td>${dBR(t.date)}</td><td class="desc"><button class="lnk" data-act="edittx" data-id="${esc(t.id)}" title="Editar">${esc(t.desc)}</button></td><td><i class="dot" style="background:${a?bankCol(a):'#888'}"></i>${esc(a?a.name:'—')}</td><td><select class="csel cpk" data-ch="cat" data-id="${esc(t.id)}" aria-label="Categoria">${catOpts(t.cat)}</select></td><td class="r ${t.amt<0?'neg':'pos'}">${fmt(t.amt)}</td><td><button class="x" data-act="deltx" data-id="${esc(t.id)}" aria-label="Excluir lançamento">×</button></td></tr>`}).join('')||'<tr><td colspan="6" class="note">Nenhum lançamento encontrado.</td></tr>';
 }
 
-const RP={per:'6',acc:'',sub:'comp'};
+const RP={per:'6',acc:'',sub:'grp',gv:'m',gy:'',gk:'d',gsel:''};
 const fmtK=n=>Math.abs(n)>=10000?'R$ '+(n/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' mil':fmt(n);
 function repMonths(){
   if(RP.per==='tudo'){const ds=S.tx.map(t=>t.date).sort();if(!ds.length)return[month];const out=[];for(let m=ds[0].slice(0,7);m<=ds[ds.length-1].slice(0,7);m=addM(m,1))out.push(m);return out}
@@ -680,11 +680,33 @@ async function initDesk(){try{if(!window.claude||!window.claude.use)return;const
 /* ---------- relatórios de apoio ---------- */
 function payee(desc){let parts=String(desc).split(/\s+-\s+/).map(x=>x.trim()).filter(Boolean);if(parts.length>1&&/pix|boleto|transfer|compra|pagamento|d[eé]bito|\bted\b|\bdoc\b|valor adicionado/i.test(parts[0]))parts=parts.slice(1);let p=(parts[0]||String(desc)).replace(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/g,'').replace(/[•*]+/g,' ').replace(/\s+/g,' ').trim();return p.slice(0,60)||String(desc)}
 function vApoio(ms,L){
-  const subs=[['comp','Comparativo com mês anterior'],['orc','Orçado × realizado'],['top','Maiores despesas'],['fav','Por favorecido'],['saldo','Evolução do saldo'],['pend','A classificar']];
+  const subs=[['grp','Grupos por mês ou ano'],['comp','Comparativo com mês anterior'],['orc','Orçado × realizado'],['top','Maiores despesas'],['fav','Por favorecido'],['saldo','Evolução do saldo'],['pend','A classificar']];
   const nM=ms.length;let body='';
   const rowE=t=>`<tr class="ed" data-act="edittx" data-id="${esc(t.id)}"><td>${dBR(t.date)}</td><td class="desc">${esc(t.desc)}</td><td>${esc(catLabel(t.cat))}</td><td>${esc(accName(t.acc))}</td><td class="r ${t.amt<0?'neg':'pos'}">${fmt(t.amt)}</td></tr>`;
   const txHead='<thead><tr><th>Data</th><th>Descrição</th><th>Grupo</th><th>Conta</th><th class="r">Valor</th></tr></thead>';
-  if(RP.sub==='comp'){
+  if(RP.sub==='grp'){
+    const all=S.tx.filter(t=>(!RP.acc||t.acc===RP.acc)&&kindOf(t.cat)===RP.gk);
+    const years=[...new Set(S.tx.map(t=>t.date.slice(0,4)))].sort();if(!years.length)years.push(todayS().slice(0,4));
+    if(!RP.gy||!years.includes(RP.gy))RP.gy=years.includes(month.slice(0,4))?month.slice(0,4):years[years.length-1];
+    const cols=RP.gv==='m'?Array.from({length:12},(_,i)=>RP.gy+'-'+pad(i+1)):years;
+    const key=t=>RP.gv==='m'?t.date.slice(0,7):t.date.slice(0,4);const cs=new Set(cols);
+    const raw={};for(const t of all){const k=key(t);if(!cs.has(k))continue;const v=RP.gk==='d'?-t.amt:t.amt;(raw[t.cat]||(raw[t.cat]={}))[k]=((raw[t.cat]||{})[k]||0)+v}
+    const sumO=o=>cols.reduce((a,c)=>a+((o||{})[c]||0),0);
+    const top={};for(const id in raw){const tp=topOf(id);const o=top[tp]||(top[tp]={});for(const c in raw[id])o[c]=(o[c]||0)+raw[id][c]}
+    const rows=mains(RP.gk).filter(c=>Math.abs(sumO(top[c.id]))>0.004).map(c=>{const ks=kids(c.id).filter(x=>Math.abs(sumO(raw[x.id]))>0.004);const sub=ks.map(x=>({id:x.id,name:x.name,o:raw[x.id]||{}}));if(sub.length&&Math.abs(sumO(raw[c.id]))>0.004)sub.push({id:c.id,name:'Sem subgrupo',o:raw[c.id]});return{c,o:top[c.id]||{},sub}}).sort((a,b)=>sumO(b.o)-sumO(a.o));
+    const colTot={};for(const r of rows)for(const c of cols)colTot[c]=(colTot[c]||0)+(r.o[c]||0);
+    const sel=rows.find(r=>r.c.id===RP.gsel);const serie=sel?sel.o:colTot;const smx=Math.max(1,...cols.map(c=>Math.max(0,serie[c]||0)));
+    const lab=c=>RP.gv==='m'?mShort(c):c;
+    const nCols=RP.gv==='m'?Math.max(1,cols.filter(c=>c<=todayS().slice(0,7)&&S.tx.some(t=>t.date.startsWith(c))).length):cols.length;
+    const cellMax=Math.max(1,...rows.flatMap(r=>cols.map(c=>r.o[c]||0)));const color=RP.gk==='d'?'var(--red)':'var(--blue)';
+    const cell=(v,strong)=>`<td class="r" style="${strong&&v>0?`background:color-mix(in srgb,${color} ${Math.round(v/cellMax*38)}%,transparent)`:''}">${v?fmt(v).replace('R$ ',''):'—'}</td>`;
+    const gtot=sumO(colTot);
+    body=`<div class="rctl" style="margin-top:0"><div class="seg" style="margin:0"><button type="button" class="${RP.gv==='m'?'on':''}" data-act="grpv" data-id="m">Por mês</button><button type="button" class="${RP.gv==='a'?'on':''}" data-act="grpv" data-id="a">Por ano</button></div>${RP.gv==='m'?`<label class="fld">Ano<select id="gy">${years.map(y=>`<option${y===RP.gy?' selected':''}>${y}</option>`).join('')}</select></label>`:''}<div class="seg" style="margin:0"><button type="button" class="${RP.gk==='d'?'on':''}" data-act="grpk" data-id="d">Despesas</button><button type="button" class="${RP.gk==='r'?'on':''}" data-act="grpk" data-id="r">Receitas</button></div><button type="button" class="ghost" data-act="grpcopy">Copiar tabela</button></div>
+    <p class="note">${RP.gk==='d'?'Despesas':'Receitas'} por grupo ${RP.gv==='m'?'em cada mês de '+RP.gy:'em cada ano'}${RP.acc?' · conta '+esc(accName(RP.acc)):' · todas as contas'}. Total: <b>${fmt(gtot)}</b>${nCols>1?` · média ${fmt(gtot/nCols)} por ${RP.gv==='m'?'mês':'ano'}`:''}. Clique num grupo para ver o gráfico só dele.</p>
+    <div class="panel" style="margin-bottom:18px"><h3 style="font-size:17px">${sel?esc(sel.c.name):'Total de '+(RP.gk==='d'?'despesas':'receitas')} ${RP.gv==='m'?'por mês':'por ano'}${sel?' <button type="button" class="ghost" data-act="grpsel" data-id="" style="min-height:32px;font-size:13px;margin-left:8px">ver todos</button>':''}</h3><div class="cols big" style="grid-template-columns:repeat(${cols.length},minmax(0,1fr))">${cols.map(c=>{const v=Math.max(0,serie[c]||0);return`<div class="col" title="${lab(c)}: ${fmt(v)}"><div class="pair"><b class="${RP.gk==='d'?'out':'in'}" style="width:60%;max-width:34px;height:${v/smx*100}%${sel?';background:'+esc(sel.c.color):''}"></b></div><span>${lab(c)}</span></div>`}).join('')}</div></div>
+    ${rows.length?`<div class="scroll"><table class="heat"><thead><tr><th>Grupo</th>${cols.map(c=>`<th class="r">${lab(c)}</th>`).join('')}<th class="r">Total</th><th class="r">Média</th><th class="r">%</th></tr></thead><tbody>${rows.map(r=>{const t=sumO(r.o);return`<tr class="ed${r.c.id===RP.gsel?' acc-on':''}" data-act="grpsel" data-id="${esc(r.c.id)}"><td><i class="dot" style="background:${esc(r.c.color)}"></i><b>${esc(r.c.name)}</b></td>${cols.map(c=>cell(r.o[c]||0,true)).join('')}<td class="r"><b>${fmt(t)}</b></td><td class="r">${fmt(t/nCols)}</td><td class="r">${gtot?Math.round(t/gtot*100)+'%':'—'}</td></tr>`+r.sub.map(x=>{const tx=sumO(x.o);return`<tr class="subr"><td>└ ${esc(x.name)}</td>${cols.map(c=>cell(x.o[c]||0,false)).join('')}<td class="r">${fmt(tx)}</td><td class="r">${fmt(tx/nCols)}</td><td class="r">${t?Math.round(tx/t*100)+'%':''}</td></tr>`}).join('')}).join('')}</tbody><tfoot><tr><td>Total</td>${cols.map(c=>`<td class="r">${colTot[c]?fmt(colTot[c]).replace('R$ ',''):'—'}</td>`).join('')}<td class="r">${fmt(gtot)}</td><td class="r">${fmt(gtot/nCols)}</td><td class="r">100%</td></tr></tfoot></table></div>`:'<p class="note">Nenhum lançamento nesse período.</p>'}`;
+    window.__grpCSV=()=>{const n=v=>(v||0).toFixed(2).replace('.',',');const q=x=>'"'+String(x).replace(/"/g,'""')+'"';const L=[['Grupo','Subgrupo',...cols.map(lab),'Total'].join(';')];for(const r of rows){L.push([q(r.c.name),'',...cols.map(c=>n(r.o[c])),n(sumO(r.o))].join(';'));for(const x of r.sub)L.push([q(r.c.name),q(x.name),...cols.map(c=>n(x.o[c])),n(sumO(x.o))].join(';'))}L.push(['Total','',...cols.map(c=>n(colTot[c])),n(gtot)].join(';'));return L.join('\n')};
+  }else if(RP.sub==='comp'){
     const cur=month,prev=addM(month,-1);const sum=m=>{const o={};for(const t of S.tx)if(t.date.startsWith(m)&&(!RP.acc||t.acc===RP.acc)&&kindOf(t.cat)==='d'){const k=topOf(t.cat);o[k]=(o[k]||0)-t.amt}return o};
     const A=sum(cur),B=sum(prev);const ids=[...new Set([...Object.keys(A),...Object.keys(B)])].filter(id=>catById(id)).sort((x,y)=>(A[y]||0)-(A[x]||0));const mx=Math.max(1,...ids.flatMap(i=>[A[i]||0,B[i]||0]));
     let ta=0,tb=0;
@@ -880,6 +902,10 @@ document.addEventListener('click',e=>{
   else if(a==='zerocancel'){zeroStep=null;render()}
   else if(a==='restore'){doRestore()}
   else if(a==='restcancel'){restoreData=null;render()}
+  else if(a==='grpv'){RP.gv=id;RP.gsel='';render();const ap=$('#apoio');if(ap)ap.scrollIntoView({block:'start'})}
+  else if(a==='grpk'){RP.gk=id;RP.gsel='';render();const ap=$('#apoio');if(ap)ap.scrollIntoView({block:'start'})}
+  else if(a==='grpsel'){RP.gsel=RP.gsel===id?'':id;const y=window.scrollY;render();window.scrollTo(0,y)}
+  else if(a==='grpcopy'){try{navigator.clipboard.writeText(window.__grpCSV()).then(()=>toast('Tabela copiada: cole no Excel ou Google Planilhas'),()=>toast('Não consegui copiar neste navegador'))}catch(err){toast('Não consegui copiar neste navegador')}}
   else if(a==='repsub'){RP.sub=id;render();const ap=$('#apoio');if(ap)ap.scrollIntoView({block:'start'})}
   else if(a==='repfav'){F.q=id;F.cat='';F.acc=RP.acc;F.all=RP.per!=='1';location.hash='#lancamentos'}
   else if(a==='install'){if(desk)desk.install.request().then(()=>initDesk(),()=>toast('A instalação não foi concluída.'))}
@@ -945,6 +971,7 @@ document.addEventListener('change',e=>{
   }
   else if(d.pi){const [i,j]=d.pi.split(':').map(Number);const it=pending[i]&&pending[i].items[j];if(it){it.on=el.checked;render()}}
   else if(d.pcat){const [i,j]=d.pcat.split(':').map(Number);const it=pending[i]&&pending[i].items[j];if(it)it.cat=el.value}
+  else if(el.id==='gy'){RP.gy=el.value;RP.gsel='';const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(el.id==='rper'){RP.per=el.value;render()}
   else if(el.id==='racc'){RP.acc=el.value;render()}
   else if(el.id==='fa'){F.acc=el.value;fillTx()}
