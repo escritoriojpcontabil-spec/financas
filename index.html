@@ -410,6 +410,14 @@ function parseCSV(t){
   return{headers,body,map,cardHint};
 }
 function defName(P){const tail=(P.acct||'').replace(/\D/g,'').slice(-4);return (BANKS[P.bank]?BANKS[P.bank][0]:'Banco')+' · '+(P.type==='cartao'?'Cartão':'Conta')+(tail?' '+tail:'')}
+const CNPJ_RE=/\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/;
+function pjOf(desc){const parts=String(desc).split(/\s+-\s+/).map(x=>x.trim()).filter(Boolean);const i=parts.findIndex(p=>{const m=p.match(CNPJ_RE);return m&&m[0].replace(/\D/g,'').length===14});if(i<1)return null;let name=parts[i-1].replace(/^(transfer[eê]ncia|pix|ted|doc)[^-]*?(pelo pix|recebid[ao])\s*/i,'').trim();if(!name||/^(transfer|pix|ted|doc|recebid)/.test(nd(name)))return null;return{name,cnpj:parts[i].match(CNPJ_RE)[0].replace(/\D/g,'')}}
+const pjGroupOpts=()=>{const cur=pjGroupId(false);return (cur?'':'<option value="" selected>Criar grupo CLIENTES PJ</option>')+mains('r').map(c=>`<option value="${esc(c.id)}"${c.id===cur?' selected':''}>${esc(c.name.toLocaleUpperCase('pt-BR'))}</option>`).join('')};
+const pjCfg=()=>S.pj||(S.pj={on:true,group:'',ignore:[]});
+const findClient=name=>{const n=nd(name);return S.cats.find(c=>c.kind==='r'&&nd(c.name)===n)};
+function pjGroupId(create){const c=pjCfg();const g=catById(c.group);if(g&&g.kind==='r'&&!isSub(g))return g.id;const f=mains('r').find(x=>/cliente/.test(nd(x.name)));if(f)return f.id;if(!create)return '';const id=newCat('CLIENTES PJ','r',0);c.group=id;touch('cfg');return id}
+function applyPj(it){if(it.amt<=0)return;const c=pjCfg();if(!c.on)return;const pj=pjOf(it.desc);if(!pj||(c.ignore||[]).includes(pj.cnpj))return;const ex=findClient(pj.name);if(ex)it.cat=ex.id;else it.pjNew=pj}
+function makeClients(list){/* list: [{name,cnpj}] -> map cnpj->id */const gid=pjGroupId(true);const map={};let n=0;for(const pj of list){if(map[pj.cnpj])continue;let c=findClient(pj.name);if(!c){const id=newCat(pj.name,'r',0,gid);c=catById(id);n++;const k=nd(pj.name);if(k.length>=3){S.rules=S.rules.filter(r=>r.k!==k);S.rules.unshift({k,cat:id})}}map[pj.cnpj]=c.id}touch('cfg');return{map,n}}
 function buildItems(P){
   let rows;
   if(P.kind==='ofx')rows=P.p.rows.map(r=>({...r}));
@@ -418,6 +426,7 @@ function buildItems(P){
       else{const d=m.deb>=0?num(r[m.deb]):NaN,c=m.cred>=0?num(r[m.cred]):NaN;amt=isNaN(d)&&isNaN(c)?NaN:(isNaN(c)?0:Math.abs(c))-(isNaN(d)?0:Math.abs(d))}
       return{date:parseDate(m.date>=0?r[m.date]:''),desc:(m.desc>=0?r[m.desc]||'':'').replace(/\s+/g,' ').trim(),amt,fitid:''}})}
   P.items=rows.filter(r=>r.date&&!isNaN(r.amt)&&r.amt!==0&&!/^saldo/.test(nd(r.desc))).map(r=>{const amt=r2(P.inv?-r.amt:r.amt);return{date:r.date,desc:r.desc||'Sem descrição',amt,fitid:r.fitid,cat:autoCat(r.desc,amt),on:true,dup:false}});
+  for(const it of P.items)applyPj(it);
   markDup(P);
 }
 function markDup(P){
@@ -443,7 +452,7 @@ async function readFiles(files){
 }
 
 /* ---------- persistência ---------- */
-const cfgObj=()=>{const o={accounts:S.accounts,cats:S.cats,rules:S.rules};if(S.lock)o.lock=S.lock;return o};
+const cfgObj=()=>{const o={accounts:S.accounts,cats:S.cats,rules:S.rules};if(S.pj)o.pj=S.pj;;if(S.lock)o.lock=S.lock;return o};
 const dirty=new Set();let flushT=null,flushing=false;
 function touch(...keys){if(demo)return;keys.forEach(k=>dirty.add(k));clearTimeout(flushT);flushT=setTimeout(flush,500);status('Salvando…')}
 async function flush(){
@@ -508,7 +517,7 @@ async function boot(){
 function apply(d){
   if(d&&(d.cfg||(d.tx&&d.tx.length))){
     const c=d.cfg||{};
-    S={accounts:c.accounts||[],cats:c.cats&&c.cats.length?c.cats:DEF_CATS.map(x=>({...x})),rules:c.rules||[],tx:d.tx||[],lock:c.lock||null};
+    S={accounts:c.accounts||[],cats:c.cats&&c.cats.length?c.cats:DEF_CATS.map(x=>({...x})),rules:c.rules||[],tx:d.tx||[],lock:c.lock||null,pj:c.pj||null};
     demo=false;
     const last=S.tx.map(t=>t.date).sort().pop();
     month=last&&last.slice(0,7)<todayS().slice(0,7)&&!monthTx(todayS().slice(0,7)).length?last.slice(0,7):todayS().slice(0,7);
@@ -796,6 +805,16 @@ function openCe(id){
 }
 function closeCe(){$('#cedlg').hidden=true;ceId=null}
 function refreshCats(){if(!$('#ecdlg').hidden){fillEc();$('#ecnew').parent.innerHTML=parentOpts('')}else render()}
+let pjRetro=null;
+function pjCandidates(){const c=pjCfg(),gid=pjGroupId(false);const out=[];for(const t of S.tx){if(t.amt<=0)continue;const pj=pjOf(t.desc);if(!pj||(c.ignore||[]).includes(pj.cnpj))continue;const cur=catById(t.cat);const ex=findClient(pj.name);if(ex&&t.cat===ex.id)continue;if(cur&&gid&&cur.parent===gid)continue;out.push({t,pj})}return out}
+function vPjSec(){const c=pjCfg();const gid=pjGroupId(false);
+  let body='';if(pjRetro){const names=[...new Map(pjRetro.map(x=>[x.pj.cnpj,x.pj.name])).values()];const novos=names.filter(n=>!findClient(n)).length;body=`<p style="margin:0"><b>${pjRetro.length} lançamentos recebidos de ${names.length} CNPJ${names.length===1?'':'s'}</b> serão colocados nos clientes${novos?` (${novos} cliente${novos===1?'':'s'} novo${novos===1?'':'s'})`:''}. Eles saem do grupo em que estão hoje, por exemplo "Transferências" ou "Outras receitas".</p><p class="note" style="margin:0">${names.slice(0,40).map(esc).join(' · ')}${names.length>40?' …':''}</p><div class="inline" style="margin:0"><button type="button" class="primary" data-act="pjretrook">Criar clientes e reclassificar</button><button type="button" class="ghost" data-act="pjretrocancel">Cancelar</button></div>`}
+  else body=`<div class="inline" style="margin:0"><button type="button" class="primary" data-act="pjretro">Criar clientes PJ dos lançamentos já importados</button></div>`;
+  return`<section class="sec"><div class="sec2"><h3>Clientes PJ automáticos</h3><p class="note" style="margin:0">Na importação, todo valor <b>recebido</b> de um CNPJ (Pix, TED) cria um subgrupo com o nome da empresa dentro do grupo de clientes, e os próximos recebimentos dela já caem lá.</p>
+  <label class="chk"><input type="checkbox" data-ch="pjon"${c.on?' checked':''}> Criar clientes PJ automaticamente ao importar</label>
+  <label class="fld" style="max-width:420px">Grupo dos clientes PJ<select data-ch="pjgroup">${pjGroupOpts()}</select></label>
+  <label class="fld">CNPJs que <b>não</b> são clientes (ex.: o CNPJ da sua própria empresa), separados por vírgula<input data-ch="pjignore" value="${esc((c.ignore||[]).map(x=>x.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5')).join(', '))}" placeholder="00.000.000/0001-00"></label>
+  ${body}</div></section>`}
 function vCat(){
 
 
@@ -804,6 +823,7 @@ function vCat(){
   return`<section class="sec"><h2 class="headline" style="font-size:clamp(28px,3.6vw,40px)">Grupos e subgrupos</h2><p class="sub">Cada cartão é um <b>grupo</b> (por exemplo <b class="ok">VEÍCULOS</b>) com seus <b>subgrupos</b>: combustíveis, estacionamento mensal, oficina… Use ✎ para renomear, trocar de grupo, mover lançamentos ou excluir.</p>
   <form id="newcat" class="addf" style="margin-top:20px"><label>Nome do novo grupo<input name="name" required placeholder="Ex.: VEÍCULOS"></label><label>Tipo<select name="kind"><option value="d">Despesa</option><option value="r">Receita</option><option value="t">Transferência</option></select></label><label>Colocar no grupo<select name="parent">${parentOpts('')}</select></label><label>Limite mensal (opcional)<input name="budget" inputmode="decimal" placeholder="0,00"></label><div class="inline" style="margin:0"><button class="primary">Criar grupo</button></div></form></section>
   <section class="sec"><h3>Despesas</h3>${grpCards('d')}</section><section class="sec"><h3>Receitas</h3>${grpCards('r')}</section><section class="sec"><h3>Transferências</h3>${grpCards('t')}</section>
+  ${vPjSec()}
   <section class="sec"><h3>Regras automáticas</h3><p class="note">O app já reconhece centenas de nomes comuns (iFood, Uber, Netflix, farmácias, supermercados, contas de luz e telefone). Suas regras têm prioridade sobre essas.</p><ul class="rules">${rules||'<li class="note">Nenhuma regra sua ainda.</li>'}</ul><form id="newrule" class="inline"><label class="fld">Se a descrição contém<input name="k" required></label><label class="fld">Categoria<select name="cat">${catOpts('').replace(EXTRA,'')}</select></label><button class="ghost">Criar regra</button></form></section>`;
 }
 function vAcc(){
@@ -836,12 +856,13 @@ function vPend(P,i){
   if(P.target==='new')f+=`<label class="fld">Nome da nova conta<input data-pch="name" data-i="${i}" value="${esc(P.name)}"></label><label class="fld">Tipo<select data-pch="type" data-i="${i}"><option value="conta"${P.type==='conta'?' selected':''}>Conta corrente</option><option value="cartao"${P.type==='cartao'?' selected':''}>Cartão de crédito</option></select></label>`;
   if(P.kind==='csv'){const m=P.map;f+=`<label class="fld">Coluna da data<select data-pch="date" data-i="${i}">${colO(m.date)}</select></label><label class="fld">Coluna da descrição<select data-pch="desc" data-i="${i}">${colO(m.desc)}</select></label><label class="fld">Coluna do valor<select data-pch="val" data-i="${i}">${colO(m.val)}</select></label>${m.val<0?`<label class="fld">Coluna de débito<select data-pch="deb" data-i="${i}">${colO(m.deb)}</select></label><label class="fld">Coluna de crédito<select data-pch="cred" data-i="${i}">${colO(m.cred)}</select></label>`:''}`}
   f+=`<label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" data-pch="inv" data-i="${i}"${P.inv?' checked':''}> Inverter sinais (valores positivos são gastos)</label>`;
+  f+=`<label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" data-pch="pjon" data-i="${i}"${pjCfg().on?' checked':''}> Criar clientes PJ automaticamente</label><label class="fld">Grupo dos clientes PJ<select data-pch="pjgroup" data-i="${i}">${pjGroupOpts()}</select></label>`;
   const det=(P.kind==='ofx'?`Extrato OFX${P.p.org?' de '+esc(P.p.org):''}${P.p.bankId?' · código do banco '+esc(P.p.bankId):''}${P.acct?' · conta '+esc(P.acct):''}${P.p.cc?' · cartão de crédito':''}${P.p.bal!=null?' · saldo informado '+fmt(P.p.bal):''}`:`Extrato CSV · colunas reconhecidas automaticamente`)+(P.target==='new'?` → será criada a conta <strong>${esc(P.name||defName(P))}</strong>.`:` → vai para <strong>${esc(accName(P.target))}</strong>.`);
-  const rows=its.slice(0,400).map((x,j)=>`<tr class="${x.dup?'dup':''}"><td><input type="checkbox" data-pi="${i}:${j}"${x.on?' checked':''} aria-label="Incluir"></td><td>${dBR(x.date)}</td><td class="desc">${esc(x.desc)}${x.dup?' <span class="tag">já importado</span>':''}</td><td><select class="csel cpk" data-pcat="${i}:${j}" aria-label="Categoria">${catOpts(x.cat)}</select></td><td class="r ${x.amt<0?'neg':'pos'}">${fmt(x.amt)}</td></tr>`).join('');
+  const rows=its.slice(0,400).map((x,j)=>`<tr class="${x.dup?'dup':''}"><td><input type="checkbox" data-pi="${i}:${j}"${x.on?' checked':''} aria-label="Incluir"></td><td>${dBR(x.date)}</td><td class="desc">${esc(x.desc)}${x.dup?' <span class="tag">já importado</span>':''}${x.pjNew&&!x.dup?` <span class="tag" style="background:color-mix(in srgb,var(--blue) 15%,transparent)">novo cliente PJ: ${esc(x.pjNew.name)}</span>`:''}</td><td><select class="csel cpk" data-pcat="${i}:${j}" aria-label="Categoria">${catOpts(x.cat)}</select></td><td class="r ${x.amt<0?'neg':'pos'}">${fmt(x.amt)}</td></tr>`).join('');
   return`<article class="pend"><header><div><strong>${esc(P.fname)}</strong><span>${its.length} lançamentos · ${ds.length?dBR(ds[0])+' a '+dBR(ds[ds.length-1]):''}</span></div><button class="ghost" data-act="pdel" data-i="${i}">Descartar</button></header>
   <div class="pf">${f}</div><p class="det">${det}</p>
   <div class="prev"><table><thead><tr><th></th><th>Data</th><th>Descrição</th><th>Grupo</th><th class="r">Valor</th></tr></thead><tbody>${rows}</tbody></table>${its.length>400?`<p class="note" style="padding:0 18px">Prévia dos primeiros 400; todos os ${its.length} serão importados.</p>`:''}</div>
-  <footer><span class="note">${nOn} selecionados · ${nDup} já importados · ${auto} classificados automaticamente</span><button class="primary" data-act="pimp" data-i="${i}">Importar ${nOn} lançamento${nOn===1?'':'s'}</button></footer></article>`;
+  <footer><span class="note">${nOn} selecionados · ${nDup} já importados · ${auto} classificados automaticamente${(()=>{const n=new Set(its.filter(x=>x.on&&x.pjNew).map(x=>x.pjNew.cnpj)).size;return n?` · <b>${n} cliente${n===1?'':'s'} PJ novo${n===1?'':'s'}</b>`:''})()}</span><button class="primary" data-act="pimp" data-i="${i}">Importar ${nOn} lançamento${nOn===1?'':'s'}</button></footer></article>`;
 }
 
 function render(){
@@ -920,6 +941,9 @@ document.addEventListener('click',e=>{
   else if(a==='deltx'){const t=S.tx.find(x=>x.id===id);if(!t)return;delTx(t);fillTx()}
   else if(a==='catcancel'){closeCatDlg(true)}
   else if(a==='edittx'){openTx(id)}
+  else if(a==='pjretro'){if(demo){toast('Importe seus extratos primeiro.');return}pjRetro=pjCandidates();if(!pjRetro.length){pjRetro=null;toast('Nenhum recebimento de CNPJ para classificar.');return}render()}
+  else if(a==='pjretrocancel'){pjRetro=null;render()}
+  else if(a==='pjretrook'){const L=pjRetro||[];pjRetro=null;const r=makeClients(L.map(x=>x.pj));const ms=new Set();for(const x of L){const id=r.map[x.pj.cnpj];if(id){x.t.cat=id;ms.add(x.t.date.slice(0,7))}}touch('cfg',...ms);render();toast(`${L.length} lançamentos reclassificados · ${r.n} cliente${r.n===1?'':'s'} PJ criado${r.n===1?'':'s'}`)}
   else if(a==='newaccopen'){const d=$('#nadlg');if(d){d.hidden=false;d.querySelector('[name=name]').focus()}}
   else if(a==='newaccclose'){const d=$('#nadlg');if(d)d.hidden=true}
   else if(a==='sumacc'){sumAcc=sumAcc===id&&id?'':id;render()}
@@ -966,11 +990,12 @@ document.addEventListener('click',e=>{
     ensureReal();
     let acc=S.accounts.find(x=>x.id===P.target),created=false;
     if(!acc){acc={id:uid(),name:(P.name||'').trim()||defName(P),bank:P.bank,type:P.type,acct:P.acct||'',initial:0};S.accounts.push(acc);created=true}
+    let pjN=0;const nw=its.filter(x=>x.pjNew&&!x.catTouched).map(x=>x.pjNew);if(nw.length&&pjCfg().on){const r=makeClients(nw);pjN=r.n;for(const x of its)if(x.pjNew&&!x.catTouched&&r.map[x.pjNew.cnpj])x.cat=r.map[x.pjNew.cnpj]}
     const ms=new Set();
     for(const x of its){S.tx.push({id:uid(),acc:acc.id,date:x.date,desc:x.desc,amt:x.amt,cat:x.cat,fitid:x.fitid||''});ms.add(x.date.slice(0,7))}
     if(P.kind==='ofx'&&P.p.bal!=null){const bd=P.p.balDate||its.map(x=>x.date).sort().pop();if(!acc.balDate||bd>=acc.balDate){const s=S.tx.reduce((t,x)=>x.acc===acc.id&&x.date<=bd?t+x.amt:t,0);acc.initial=r2(P.p.bal-s);acc.balDate=bd}}
     touch('cfg',...ms);pending.splice(i,1);month=[...ms].sort().pop();
-    toast(`${its.length} lançamento${its.length===1?'':'s'} importado${its.length===1?'':'s'} em ${acc.name}${created?' (conta criada)':''}`);
+    toast(`${its.length} lançamento${its.length===1?'':'s'} importado${its.length===1?'':'s'} em ${acc.name}${created?' (conta criada)':''}${pjN?` · ${pjN} cliente${pjN===1?'':'s'} PJ criado${pjN===1?'':'s'}`:''}`);
     if(!pending.length)location.hash='#resumo';else render();
   }
 });
@@ -980,6 +1005,9 @@ document.addEventListener('change',e=>{
   if(el.tagName==='SELECT'&&el.value==='__editcat'){el.value=selPrev(el);openEc(el);return}
   if(d.ch){
     const id=d.id,v=el.value;
+    if(d.ch==='pjon'){pjCfg().on=el.checked;touch('cfg');return}
+    if(d.ch==='pjgroup'){pjCfg().group=v;touch('cfg');render();return}
+    if(d.ch==='pjignore'){pjCfg().ignore=v.split(/[,;\s]+/).map(x=>x.replace(/\D/g,'')).filter(x=>x.length===14);touch('cfg');render();return}
     if(d.ch==='cparent'){const c=catById(id),P=catById(v);if(c&&!CORE.includes(c.id)){if(P){c.parent=P.id;c.kind=P.kind;c.color=P.color}else delete c.parent;touch('cfg')}if(!$('#ecdlg').hidden){fillEc();$('#ecnew').parent.innerHTML=parentOpts('')}else render();return}
     if(d.ch==='ckind'){const c=catById(id);if(c&&!CORE.includes(c.id)){c.kind=v;kids(c.id).forEach(x=>x.kind=v);touch('cfg')}if(!$('#ecdlg').hidden)fillEc();else render();return}
     if(d.ch==='catmove'){if(!v)return;const ms=new Set();let n=0;for(const t of S.tx)if(t.cat===id){t.cat=v;ms.add(t.date.slice(0,7));n++}touch(...ms);render();toast(`${n} lançamento${n===1?'':'s'} movido${n===1?'':'s'} para ${(catById(v)||{}).name}`);return}
@@ -997,13 +1025,15 @@ document.addEventListener('change',e=>{
     const P=pending[+d.i];if(!P)return;const k=d.pch;
     if(k==='name'){P.name=el.value;P.nameTouched=true;return}
     if(k==='inv'){P.inv=el.checked;buildItems(P)}
+    else if(k==='pjon'){pjCfg().on=el.checked;touch('cfg');pending.forEach(buildItems)}
+    else if(k==='pjgroup'){pjCfg().group=el.value;touch('cfg')}
     else if(k==='bank'||k==='type'){P[k]=el.value;if(!P.nameTouched)P.name=defName(P)}
     else if(k==='target'){P.target=el.value;markDup(P)}
     else{P.map[k]=+el.value;buildItems(P)}
     render();
   }
   else if(d.pi){const [i,j]=d.pi.split(':').map(Number);const it=pending[i]&&pending[i].items[j];if(it){it.on=el.checked;render()}}
-  else if(d.pcat){const [i,j]=d.pcat.split(':').map(Number);const it=pending[i]&&pending[i].items[j];if(it)it.cat=el.value}
+  else if(d.pcat){const [i,j]=d.pcat.split(':').map(Number);const it=pending[i]&&pending[i].items[j];if(it){it.cat=el.value;it.catTouched=true;delete it.pjNew}}
   else if(d.gp){const p=gpick[RP.gk];if(el.checked)p.add(d.gp);else{p.delete(d.gp);if(RP.gsel===d.gp)RP.gsel=''}saveGp();const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(el.id==='gy'){RP.gy=el.value;RP.gsel='';const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(el.id==='rper'){RP.per=el.value;render()}
