@@ -420,7 +420,7 @@ function applyPj(it){if(it.amt<=0)return;const c=pjCfg();if(!c.on)return;const p
 function makeClients(list){/* list: [{name,cnpj}] -> map cnpj->id */const gid=pjGroupId(true);const map={};let n=0;for(const pj of list){if(map[pj.cnpj])continue;let c=findClient(pj.name);if(!c){const id=newCat(pj.name,'r',0,gid);c=catById(id);n++;const k=nd(pj.name);if(k.length>=3){S.rules=S.rules.filter(r=>r.k!==k);S.rules.unshift({k,cat:id})}}map[pj.cnpj]=c.id}touch('cfg');return{map,n}}
 function buildItems(P){
   let rows;
-  if(P.kind==='ofx')rows=P.p.rows.map(r=>({...r}));
+  if(P.kind!=='csv')rows=P.p.rows.map(r=>({...r}));
   else{const m=P.map;rows=P.p.body.map(r=>{let amt;
       if(m.val>=0)amt=num(r[m.val]);
       else{const d=m.deb>=0?num(r[m.deb]):NaN,c=m.cred>=0?num(r[m.cred]):NaN;amt=isNaN(d)&&isNaN(c)?NaN:(isNaN(c)?0:Math.abs(c))-(isNaN(d)?0:Math.abs(d))}
@@ -444,10 +444,38 @@ function makePending(fname,text){
   buildItems(P);
   return P.items.length?P:null;
 }
+/* ---------- PDF ---------- */
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+async function loadPdfJs(){if(window.pdfjsLib)return window.pdfjsLib;await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=PDFJS+'pdf.min.js';sc.onload=res;sc.onerror=()=>rej(new Error('pdfjs'));document.head.appendChild(sc)});window.pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';return window.pdfjsLib}
+async function pdfLines(buf){const lib=await loadPdfJs();const doc=await lib.getDocument({data:new Uint8Array(buf)}).promise;const lines=[];for(let p=1;p<=doc.numPages;p++){const pg=await doc.getPage(p);const tc=await pg.getTextContent();const items=tc.items.filter(it=>it.str&&it.str.trim()).map(it=>({x:it.transform[4],y:it.transform[5],s:it.str}));items.sort((a,b)=>b.y-a.y||a.x-b.x);let cur=null;for(const it of items){if(!cur||Math.abs(cur.y-it.y)>3){cur={y:it.y,a:[]};lines.push(cur)}cur.a.push(it)}}return lines.map(l=>l.a.sort((a,b)=>a.x-b.x).map(o=>o.s).join(' ').replace(/\s+/g,' ').trim())}
+function pdfParse(lines){
+  const AM=/-?\s?R\$\s?-?\s?\d{1,3}(?:\.\d{3})*,\d{2}|-?\d{1,3}(?:\.\d{3})*,\d{2}\s?[DC-]?(?![\d])/g;
+  const raw=[];
+  for(const L of lines){const dm=L.match(/(\d{2}\/\d{2}\/\d{2,4})/);if(!dm)continue;const am=[...L.matchAll(AM)].map(m=>m[0].trim());if(!am.length)continue;
+    let desc=L.slice(0,dm.index).trim();if(!desc)desc=L.slice(dm.index+dm[0].length).replace(AM,' ').replace(/^\s*\d{1,2}:?\d{2}\b/,'').replace(/\s[-–]\s*$/,'').trim();
+    if(!desc||/^(saldo|periodo|data|total)/.test(nd(desc)))continue;
+    const v=Math.abs(num(am[0]));if(!v||isNaN(v))continue;
+    raw.push({date:parseDate(dm[1]),desc,v,sal:am.length>1?num(am[1]):null,neg:/^-|-\s*$|\sD$/.test(am[0]),pos:/\sC$/.test(am[0])})}
+  const ok=(a,b,v)=>a!=null&&b!=null&&Math.abs(Math.abs(a-b)-v)<0.02;
+  let fw=0,bw=0;for(let i=1;i<raw.length;i++){if(ok(raw[i].sal,raw[i-1].sal,raw[i].v))fw++;if(ok(raw[i-1].sal,raw[i].sal,raw[i-1].v))bw++}
+  const kw=r=>/(receb|credito|deposito|estorno|rendimento|resgate|devolu|reembolso|entrada)/.test(nd(r.desc));
+  const rows=raw.map((r,i)=>{let sg=null;if(r.neg)sg=-1;else if(r.pos)sg=1;else if(fw>=bw&&i>0&&ok(r.sal,raw[i-1].sal,r.v))sg=r.sal>=raw[i-1].sal?1:-1;else if(bw>fw&&i<raw.length-1&&ok(r.sal,raw[i+1].sal,r.v))sg=r.sal>=raw[i+1].sal?1:-1;if(sg==null)sg=kw(r)?1:-1;return{date:r.date,desc:r.desc,amt:r2(sg*r.v),fitid:''}}).filter(r=>r.date);
+  const sals=raw.filter(r=>r.sal!=null);const bal=sals.length?(bw>fw?sals[0].sal:sals[sals.length-1].sal):null;
+  return{rows,bal,balDate:rows.map(r=>r.date).sort().pop()||null};
+}
+async function makePendingPdf(fname,buf){
+  let lines;try{lines=await pdfLines(buf)}catch(e){toast('Não consegui abrir o PDF. Verifique sua internet e tente de novo.');return null}
+  const txt=lines.slice(0,25).join(' ');
+  const p=pdfParse(lines);if(!p.rows.length){toast('Não encontrei lançamentos no PDF '+fname+'. Se for um PDF escaneado (imagem), use o OFX ou CSV do banco.');return null}
+  const am=txt.match(/conta[^\d]{0,20}(\d[\d.\-]{3,})/i);
+  const P={id:uid(),fname,kind:'pdf',nameTouched:false,p:{...p,headers:[]},bank:detectBank(txt+' '+fname.replace(/\.[a-z]+$/i,'')),type:/fatura|cart[aã]o de cr[eé]dito/i.test(txt)&&!/conta digital|conta corrente/i.test(txt)?'cartao':'conta',acct:'',inv:false};
+  const m=demo?null:S.accounts.find(a=>a.bank===P.bank&&a.type===P.type);P.target=m?m.id:'new';P.name=defName(P);
+  buildItems(P);return P.items.length?P:null;
+}
 async function readFiles(files){
   if(store.mode==='none'){toast('Aguarde: ainda carregando seus dados salvos.');return}
   let ok=0;
-  for(const f of files){try{const P=makePending(f.name,decode(await f.arrayBuffer()));if(P){pending.push(P);ok++}else toast('Não encontrei lançamentos em '+f.name)}catch(e){toast('Não consegui ler '+f.name)}}
+  for(const f of files){try{const buf=await f.arrayBuffer();const isPdf=/\.pdf$/i.test(f.name)||new TextDecoder('latin1').decode(buf.slice(0,5))==='%PDF-';if(isPdf)toast('Lendo o PDF '+f.name+'…');const P=isPdf?await makePendingPdf(f.name,buf):makePending(f.name,decode(buf));if(P){pending.push(P);ok++}else toast('Não encontrei lançamentos em '+f.name)}catch(e){toast('Não consegui ler '+f.name)}}
   if(ok){if(location.hash!=='#importar')location.hash='#importar';else render()}
 }
 
@@ -841,7 +869,7 @@ function vAcc(){
 
 function vImp(){
   const busy=store.mode==='none';
-  let h=`<section class="imp-hero"><div class="drop" id="drop"><svg viewBox="0 0 120 150" aria-hidden="true"><rect x="8" y="6" width="92" height="124" rx="8" fill="var(--bg)" stroke="var(--blue)" stroke-width="4"/><path d="M24 34h60M24 52h44M24 70h52M24 88h36" stroke="var(--mute)" stroke-width="5" stroke-linecap="round"/><path d="M74 52h12M78 70h8M72 88h14" stroke="var(--red)" stroke-width="5" stroke-linecap="round"/><circle cx="92" cy="118" r="24" fill="var(--blue)"/><path d="M92 106v22M82 119l10 10 10-10" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><div><h2>Arraste seus extratos aqui</h2><p>OFX (recomendado) ou CSV de qualquer banco. O app reconhece o banco, cria a conta e classifica cada lançamento.</p><label class="primary filebtn">${busy?'Carregando…':'Escolher arquivos'}<input type="file" id="file" multiple accept=".ofx,.qfx,.csv,.txt"${busy?' disabled':''}></label></div></div>
+  let h=`<section class="imp-hero"><div class="drop" id="drop"><svg viewBox="0 0 120 150" aria-hidden="true"><rect x="8" y="6" width="92" height="124" rx="8" fill="var(--bg)" stroke="var(--blue)" stroke-width="4"/><path d="M24 34h60M24 52h44M24 70h52M24 88h36" stroke="var(--mute)" stroke-width="5" stroke-linecap="round"/><path d="M74 52h12M78 70h8M72 88h14" stroke="var(--red)" stroke-width="5" stroke-linecap="round"/><circle cx="92" cy="118" r="24" fill="var(--blue)"/><path d="M92 106v22M82 119l10 10 10-10" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><div><h2>Arraste seus extratos aqui</h2><p>OFX (recomendado), CSV ou PDF de qualquer banco. O app reconhece o banco, cria a conta e classifica cada lançamento.</p><label class="primary filebtn">${busy?'Carregando…':'Escolher arquivos'}<input type="file" id="file" multiple accept=".ofx,.qfx,.csv,.txt,.pdf"${busy?' disabled':''}></label></div></div>
   <ol class="how"><li><strong>Baixe o extrato</strong> no app ou internet banking: Extrato → Exportar → OFX (Money/Quicken). Se só houver Excel, salve como CSV.</li><li><strong>Confira a prévia.</strong> Banco, conta e categorias já vêm preenchidos; ajuste o que quiser.</li><li><strong>Importe.</strong> Lançamentos que já estavam no app são marcados e ficam de fora.</li></ol></section>`;
   h+=pending.map(vPend).join('');
   return h;
@@ -857,7 +885,7 @@ function vPend(P,i){
   if(P.kind==='csv'){const m=P.map;f+=`<label class="fld">Coluna da data<select data-pch="date" data-i="${i}">${colO(m.date)}</select></label><label class="fld">Coluna da descrição<select data-pch="desc" data-i="${i}">${colO(m.desc)}</select></label><label class="fld">Coluna do valor<select data-pch="val" data-i="${i}">${colO(m.val)}</select></label>${m.val<0?`<label class="fld">Coluna de débito<select data-pch="deb" data-i="${i}">${colO(m.deb)}</select></label><label class="fld">Coluna de crédito<select data-pch="cred" data-i="${i}">${colO(m.cred)}</select></label>`:''}`}
   f+=`<label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" data-pch="inv" data-i="${i}"${P.inv?' checked':''}> Inverter sinais (valores positivos são gastos)</label>`;
   f+=`<label class="chk" style="align-self:end;min-height:44px"><input type="checkbox" data-pch="pjon" data-i="${i}"${pjCfg().on?' checked':''}> Criar clientes PJ automaticamente</label><label class="fld">Grupo dos clientes PJ<select data-pch="pjgroup" data-i="${i}">${pjGroupOpts()}</select></label>`;
-  const det=(P.kind==='ofx'?`Extrato OFX${P.p.org?' de '+esc(P.p.org):''}${P.p.bankId?' · código do banco '+esc(P.p.bankId):''}${P.acct?' · conta '+esc(P.acct):''}${P.p.cc?' · cartão de crédito':''}${P.p.bal!=null?' · saldo informado '+fmt(P.p.bal):''}`:`Extrato CSV · colunas reconhecidas automaticamente`)+(P.target==='new'?` → será criada a conta <strong>${esc(P.name||defName(P))}</strong>.`:` → vai para <strong>${esc(accName(P.target))}</strong>.`);
+  const det=(P.kind==='pdf'?`Extrato em PDF${P.bank?' · '+esc(bankName(P.bank)):''} · entradas e saídas identificadas pelo saldo${P.p.bal!=null?' · saldo final '+fmt(P.p.bal):''}`:P.kind==='ofx'?`Extrato OFX${P.p.org?' de '+esc(P.p.org):''}${P.p.bankId?' · código do banco '+esc(P.p.bankId):''}${P.acct?' · conta '+esc(P.acct):''}${P.p.cc?' · cartão de crédito':''}${P.p.bal!=null?' · saldo informado '+fmt(P.p.bal):''}`:`Extrato CSV · colunas reconhecidas automaticamente`)+(P.target==='new'?` → será criada a conta <strong>${esc(P.name||defName(P))}</strong>.`:` → vai para <strong>${esc(accName(P.target))}</strong>.`);
   const rows=its.slice(0,400).map((x,j)=>`<tr class="${x.dup?'dup':''}"><td><input type="checkbox" data-pi="${i}:${j}"${x.on?' checked':''} aria-label="Incluir"></td><td>${dBR(x.date)}</td><td class="desc">${esc(x.desc)}${x.dup?' <span class="tag">já importado</span>':''}${x.pjNew&&!x.dup?` <span class="tag" style="background:color-mix(in srgb,var(--blue) 15%,transparent)">novo cliente PJ: ${esc(x.pjNew.name)}</span>`:''}</td><td><select class="csel cpk" data-pcat="${i}:${j}" aria-label="Categoria">${catOpts(x.cat)}</select></td><td class="r ${x.amt<0?'neg':'pos'}">${fmt(x.amt)}</td></tr>`).join('');
   return`<article class="pend"><header><div><strong>${esc(P.fname)}</strong><span>${its.length} lançamentos · ${ds.length?dBR(ds[0])+' a '+dBR(ds[ds.length-1]):''}</span></div><button class="ghost" data-act="pdel" data-i="${i}">Descartar</button></header>
   <div class="pf">${f}</div><p class="det">${det}</p>
@@ -993,7 +1021,7 @@ document.addEventListener('click',e=>{
     let pjN=0;const nw=its.filter(x=>x.pjNew&&!x.catTouched).map(x=>x.pjNew);if(nw.length&&pjCfg().on){const r=makeClients(nw);pjN=r.n;for(const x of its)if(x.pjNew&&!x.catTouched&&r.map[x.pjNew.cnpj])x.cat=r.map[x.pjNew.cnpj]}
     const ms=new Set();
     for(const x of its){S.tx.push({id:uid(),acc:acc.id,date:x.date,desc:x.desc,amt:x.amt,cat:x.cat,fitid:x.fitid||''});ms.add(x.date.slice(0,7))}
-    if(P.kind==='ofx'&&P.p.bal!=null){const bd=P.p.balDate||its.map(x=>x.date).sort().pop();if(!acc.balDate||bd>=acc.balDate){const s=S.tx.reduce((t,x)=>x.acc===acc.id&&x.date<=bd?t+x.amt:t,0);acc.initial=r2(P.p.bal-s);acc.balDate=bd}}
+    if(P.kind!=='csv'&&P.p.bal!=null){const bd=P.p.balDate||its.map(x=>x.date).sort().pop();if(!acc.balDate||bd>=acc.balDate){const s=S.tx.reduce((t,x)=>x.acc===acc.id&&x.date<=bd?t+x.amt:t,0);acc.initial=r2(P.p.bal-s);acc.balDate=bd}}
     touch('cfg',...ms);pending.splice(i,1);month=[...ms].sort().pop();
     toast(`${its.length} lançamento${its.length===1?'':'s'} importado${its.length===1?'':'s'} em ${acc.name}${created?' (conta criada)':''}${pjN?` · ${pjN} cliente${pjN===1?'':'s'} PJ criado${pjN===1?'':'s'}`:''}`);
     if(!pending.length)location.hash='#resumo';else render();
