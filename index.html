@@ -220,6 +220,7 @@ tr.dup td{opacity:.55}
   a{color:#000;text-decoration:none}
   body.print-apoio main>section:not(#apoio),body.print-apoio main>.printhead~section:not(#apoio){display:none!important}
 }
+.xftag{display:block;color:var(--blue);font-size:13px;margin-top:2px}
 .subr td{font-size:14px;color:var(--mute)}
 .srow{display:flex;justify-content:space-between;gap:10px;padding:4px 0 4px 22px;font-size:14px;color:var(--mute);cursor:pointer;border-bottom:1px dashed var(--line)}.srow:hover{color:var(--ink)}
 .ecr.sub{padding-left:18px}
@@ -266,7 +267,7 @@ body.locked>header,body.locked>main,body.locked>.demo{visibility:hidden}
 #toast{position:fixed;left:50%;top:16px;transform:translate(-50%,-140%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;transition:transform .25s;z-index:30;max-width:calc(100% - 24px)}
 #toast.show{transform:translate(-50%,0)}
 </style>
-<div id="txdlg" class="modal" hidden><form id="txf" class="box" role="dialog" aria-label="Editar lançamento"><h3>Editar lançamento</h3><label class="fld">Data<input type="date" name="date" required></label><label class="fld">Descrição<input name="desc" required></label><div class="row2"><label class="fld">Valor<input name="val" inputmode="decimal" required></label><label class="fld">Tipo<select name="kind"><option value="d">Saída (despesa)</option><option value="r">Entrada (receita)</option></select></label></div><label class="fld">Conta<select name="acc"></select></label><label class="fld">Grupo / subgrupo<select name="cat" class="cpk"></select></label><div class="inline"><button class="primary">Salvar</button><button type="button" class="ghost" data-act="txcancel">Cancelar</button><button type="button" class="danger" data-act="txdel" style="margin-left:auto">Excluir</button></div></form></div>
+<div id="txdlg" class="modal" hidden><form id="txf" class="box" role="dialog" aria-label="Editar lançamento"><h3>Editar lançamento</h3><label class="fld">Data<input type="date" name="date" required></label><label class="fld">Descrição<input name="desc" required></label><div class="row2"><label class="fld">Valor<input name="val" inputmode="decimal" required></label><label class="fld">Tipo<select name="kind"><option value="d">Saída (despesa)</option><option value="r">Entrada (receita)</option></select></label></div><label class="fld">Conta<select name="acc"></select></label><label class="fld">Grupo / subgrupo<select name="cat" class="cpk"></select></label><div id="txxf" class="sec2" style="padding:12px;gap:8px" hidden><b id="txxfl">⇄ Transferência</b><label class="fld"><span id="txxfq">Outra conta da transferência</span><select name="other"></select></label><p class="note" id="txxfn" style="margin:0;font-size:13px"></p></div><div class="inline"><button class="primary">Salvar</button><button type="button" class="ghost" data-act="txcancel">Cancelar</button><button type="button" class="danger" data-act="txdel" style="margin-left:auto">Excluir</button></div></form></div>
 <div id="ecdlg" class="modal" hidden><div class="box" role="dialog" aria-label="Editar grupos" style="width:min(560px,100%);max-height:calc(100vh - 32px);overflow:auto"><h3>Editar grupos</h3><p class="note" style="margin:0">Mude o nome direto no campo, troque o tipo ou exclua com ×. Os lançamentos de uma subcategoria excluída vão para a categoria principal dela.</p><div id="eclist"></div><form id="ecnew" class="inline" style="margin:0"><label class="fld" style="flex:1 1 180px">Novo grupo ou subgrupo<input name="name" required></label><label class="fld">Colocar no grupo<select name="parent"></select></label><label class="fld">Tipo<select name="kind"><option value="d">Despesa</option><option value="r">Receita</option><option value="t">Transferência</option></select></label><button class="ghost">Adicionar</button></form><div class="inline" style="margin:0"><button type="button" class="primary" data-act="ecclose">Concluir</button></div></div></div>
 <div id="cedlg" class="modal" hidden><form id="cef" class="box" role="dialog" aria-labelledby="ceh"><h3 id="ceh">Editar</h3><label class="fld">Nome<input name="name" required></label><label class="fld" id="cekind">Tipo<select name="kind"><option value="d">Despesa</option><option value="r">Receita</option><option value="t">Transferência</option></select></label><label class="fld" id="cepar">Grupo<select name="parent"></select></label><p class="note" id="cenote" style="margin:0"></p><label class="fld" id="cemove"><span id="cemovel">Mover lançamentos para</span><select name="move"></select></label><div class="inline" style="margin:0"><button class="primary">Salvar</button><button type="button" class="ghost" data-act="cecancel">Cancelar</button><button type="button" class="danger" id="cedel" data-act="cedel" style="margin-left:auto">Excluir</button></div></form></div>
 <div id="pk" class="modal" hidden><div class="box pkbox" role="dialog" aria-label="Escolher categoria"><input id="pkq" type="search" placeholder="Buscar grupo ou subgrupo" aria-label="Buscar grupo ou subgrupo"><div id="pkl"></div><div class="inline" style="margin:0"><button type="button" class="ghost" data-pk="__newcat">+ Novo grupo ou subgrupo</button><button type="button" class="ghost" data-pk="__editcat">✎ Editar grupos</button><button type="button" class="ghost" data-act="pkclose" style="margin-left:auto">Fechar</button></div></div></div>
@@ -567,6 +568,7 @@ function apply(d){
   for(const P of pending){if(P.target!=='new'&&!S.accounts.some(a=>a.id===P.target))P.target='new';markDup(P)}
   $('#demo').hidden=!demo;status();render();
   if(S.lock&&!demo)lockNow();else unlockUI();
+  if(!demo&&store.mode!=='blocked'){const before=new Set(S.tx.filter(t=>t.xfer).map(t=>t.id));const n=linkTransfers();if(n){touch(...new Set(S.tx.filter(t=>t.xfer&&!before.has(t.id)).map(t=>t.date.slice(0,7))));render()}}
 }
 function loadDemo(){
   demo=true;
@@ -609,7 +611,7 @@ function vSum(){
   const ms=Array.from({length:6},(_,i)=>addM(month,i-5));const T=ms.map(m=>totals(m,A));const mx2=Math.max(1,...T.flatMap(t=>[t.inc,t.exp]));
   const cols=ms.map((m,i)=>`<div class="col${m===month?' on':''}" data-act="gomonth" data-id="${m}" title="${mName(m)}: receitas ${fmt(T[i].inc)}, despesas ${fmt(T[i].exp)}"><div class="pair"><b class="in" style="height:${Math.max(0,T[i].inc)/mx2*100}%"></b><b class="out" style="height:${Math.max(0,T[i].exp)/mx2*100}%"></b></div><span>${mShort(m)}</span></div>`).join('');
   const accs=S.accounts.map(a=>{const b=balance(a);return`<li class="ed${a.id===A?' acc-on':''}" data-act="sumacc" data-id="${esc(a.id)}" title="Ver só esta conta"><span><i class="dot" style="background:${bankCol(a)}"></i>${esc(a.name)}<small>${esc(bankName(a.bank))} · ${a.type==='cartao'?'cartão de crédito':'conta'}</small></span><strong class="${b<0?'neg':''}">${fmt(b)}</strong></li>`}).join('');
-  const rec=[...mt].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(t=>`<li class="ed" data-act="edittx" data-id="${esc(t.id)}" tabindex="0"><span>${esc(t.desc)}<small>${dBR(t.date)} · ${esc(catLabel(t.cat))} · ${esc(accName(t.acc))}</small></span><strong class="${t.amt<0?'neg':'pos'}">${fmt(t.amt)}</strong></li>`).join('');
+  const rec=[...mt].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(t=>`<li class="ed" data-act="edittx" data-id="${esc(t.id)}" tabindex="0"><span>${esc(t.desc)}<small>${dBR(t.date)} · ${esc(catLabel(t.cat))} · ${esc(accName(t.acc))}${xferLabel(t)?' · ⇄ '+esc(xferLabel(t).replace('Transferência ','')):''}</small></span><strong class="${t.amt<0?'neg':'pos'}">${fmt(t.amt)}</strong></li>`).join('');
   const pick=S.accounts.length>1?`<div class="seg" role="group" aria-label="Ver por conta"><button type="button" class="${A?'':'on'}" data-act="sumacc" data-id="">Todas as contas</button>${S.accounts.map(a=>`<button type="button" class="${a.id===A?'on':''}" data-act="sumacc" data-id="${esc(a.id)}"><i class="dot" style="background:${bankCol(a)}"></i>${esc(a.name)}</button>`).join('')}</div>`:'';
   return`<section class="sec">${pick}<h2 class="headline">${selA?`<span class="note" style="display:block;font-size:16px;font-weight:400;margin-bottom:6px">${esc(selA.name)}</span>`:''}${head}</h2>${sub?`<p class="sub">${sub}</p>`:''}
   <div class="kpis"><div class="kpi"><span>${selA?'Saldo de '+esc(selA.name):'Saldo de todas as contas'}</span><strong class="${total<0?'neg':''}">${fmt(total)}</strong></div><div class="kpi"><span>Receitas do mês</span><strong class="pos">${fmt(inc)}</strong></div><div class="kpi"><span>Despesas do mês</span><strong class="neg">${fmt(exp)}</strong></div><div class="kpi"><span>Resultado</span><strong class="${res<0?'neg':'pos'}">${fmt(res)}</strong></div></div></section>
@@ -649,7 +651,7 @@ function fillTx(){
   const L=S.tx.filter(t=>(allM||t.date.startsWith(month))&&(!F.acc||t.acc===F.acc)&&(!F.cat||t.cat===F.cat||topOf(t.cat)===F.cat)&&(!qm||qm(t))).sort((a,b)=>b.date.localeCompare(a.date));
   let inn=0,out=0;for(const t of L){if(t.amt>0)inn+=t.amt;else out-=t.amt}
   $('#txsum').textContent=`${L.length} lançamento${L.length===1?'':'s'}${allM?(F.q?' encontrados em todos os meses':''):' em '+mName(month)} · entradas ${fmt(inn)} · saídas ${fmt(out)}${L.length>500?' · mostrando os 500 mais recentes':''}`;
-  $('#txb').innerHTML=L.slice(0,500).map(t=>{const a=S.accounts.find(x=>x.id===t.acc);return`<tr><td>${dBR(t.date)}</td><td class="desc"><button class="lnk" data-act="edittx" data-id="${esc(t.id)}" title="Editar">${esc(t.desc)}</button></td><td><i class="dot" style="background:${a?bankCol(a):'#888'}"></i>${esc(a?a.name:'—')}</td><td><select class="csel cpk" data-ch="cat" data-id="${esc(t.id)}" aria-label="Categoria">${catOpts(t.cat)}</select></td><td class="r ${t.amt<0?'neg':'pos'}">${fmt(t.amt)}</td><td><button class="x" data-act="deltx" data-id="${esc(t.id)}" aria-label="Excluir lançamento">×</button></td></tr>`}).join('')||'<tr><td colspan="6" class="note">Nenhum lançamento encontrado.</td></tr>';
+  $('#txb').innerHTML=L.slice(0,500).map(t=>{const a=S.accounts.find(x=>x.id===t.acc);return`<tr><td>${dBR(t.date)}</td><td class="desc"><button class="lnk" data-act="edittx" data-id="${esc(t.id)}" title="Editar">${esc(t.desc)}</button>${xfTag(t)}</td><td><i class="dot" style="background:${a?bankCol(a):'#888'}"></i>${esc(a?a.name:'—')}</td><td><select class="csel cpk" data-ch="cat" data-id="${esc(t.id)}" aria-label="Categoria">${catOpts(t.cat)}</select></td><td class="r ${t.amt<0?'neg':'pos'}">${fmt(t.amt)}</td><td><button class="x" data-act="deltx" data-id="${esc(t.id)}" aria-label="Excluir lançamento">×</button></td></tr>`}).join('')||'<tr><td colspan="6" class="note">Nenhum lançamento encontrado.</td></tr>';
 }
 
 const RP={per:'6',acc:'',sub:'grp',gv:'m',gy:'',gk:'d',gsel:''};
@@ -983,11 +985,17 @@ function closeEc(){
   render();
 }
 let editId=null;
+const pairOf=t=>t&&t.xfer?S.tx.find(x=>x.xfer===t.xfer&&x.id!==t.id):null;
+function xferLabel(t){const p=pairOf(t);if(!p)return'';const from=t.amt<0?t.acc:p.acc,to=t.amt<0?p.acc:t.acc;return`Transferência de ${accName(from)} para ${accName(to)}`}
+const xfTag=t=>{const l=xferLabel(t);return l?` <small class="xftag">⇄ ${esc(l.replace('Transferência ',''))}</small>`:''};
+function dayDiff(a,b){return Math.abs((new Date(a+'T12:00')-new Date(b+'T12:00'))/864e5)}
+function linkTransfers(){let n=0;const free=S.tx.filter(t=>!t.xfer&&kindOf(t.cat)==='t');const neg=free.filter(t=>t.amt<0);for(const t of free){if(t.amt<=0||t.xfer)continue;const c=neg.filter(u=>!u.xfer&&u.acc!==t.acc&&Math.abs(u.amt+t.amt)<0.005&&dayDiff(u.date,t.date)<=3).sort((a,b)=>dayDiff(a.date,t.date)-dayDiff(b.date,t.date))[0];if(c){const x='x'+uid();t.xfer=x;c.xfer=x;n++}}return n}
+function updTxXf(){const f=$('#txf');const t=S.tx.find(x=>x.id===editId);if(!t)return;const k=kindOf(f.cat.value);const show=k==='t'||!!t.xfer;$('#txxf').hidden=!show;if(!show)return;const out=f.kind.value!=='r';$('#txxfq').textContent=out?'Foi para a conta':'Veio da conta';const p=pairOf(t);const cur=f.acc.value;const o=f.other.value||(p?p.acc:'');f.other.innerHTML='<option value="">— não informado —</option>'+S.accounts.filter(a=>a.id!==cur).map(a=>`<option value="${esc(a.id)}"${a.id===o?' selected':''}>${esc(a.name)}</option>`).join('');const oa=f.other.value;const A=accName(cur),B=oa?accName(oa):'?';$('#txxfl').textContent='⇄ Transferência de '+(out?A:B)+' para '+(out?B:A);$('#txxfn').textContent=p?'Ligada ao lançamento da outra conta: ao salvar, valor e data são atualizados nos dois.':oa?'Ao salvar, o app procura esse valor na outra conta e liga os dois. Se não encontrar, cria o lançamento lá.':'Escolha a outra conta para registrar de onde veio ou para onde foi.'}
 function openTx(id){
   const t=S.tx.find(x=>x.id===id);if(!t)return;editId=id;const f=$('#txf');
   f.date.value=t.date;f.desc.value=t.desc;f.val.value=Math.abs(t.amt).toFixed(2).replace('.',',');f.kind.value=t.amt>0?'r':'d';
   f.acc.innerHTML=S.accounts.map(a=>`<option value="${esc(a.id)}"${a.id===t.acc?' selected':''}>${esc(a.name)}</option>`).join('');
-  f.cat.innerHTML=catOpts(t.cat);f.cat.value=t.cat;$('#txdlg').hidden=false;f.desc.focus();
+  f.cat.innerHTML=catOpts(t.cat);f.cat.value=t.cat;f.other.innerHTML='';updTxXf();$('#txdlg').hidden=false;f.desc.focus();
 }
 function closeTx(){$('#txdlg').hidden=true;editId=null}
 let dlgSel=null,dlgPrev='';
@@ -1088,6 +1096,7 @@ document.addEventListener('click',e=>{
     const ms=new Set();
     for(const x of its){S.tx.push({id:uid(),acc:acc.id,date:x.date,desc:x.desc,amt:x.amt,cat:x.cat,fitid:x.fitid||''});ms.add(x.date.slice(0,7))}
     if(P.kind!=='csv'&&P.p.bal!=null){const bd=P.p.balDate||its.map(x=>x.date).sort().pop();if(!acc.balDate||bd>=acc.balDate){const s=S.tx.reduce((t,x)=>x.acc===acc.id&&x.date<=bd?t+x.amt:t,0);acc.initial=r2(P.p.bal-s);acc.balDate=bd}}
+    const lk=linkTransfers();if(lk)S.tx.filter(t=>t.xfer).forEach(t=>ms.add(t.date.slice(0,7)));
     touch('cfg',...ms);pending.splice(i,1);month=[...ms].sort().pop();
     toast(`${its.length} lançamento${its.length===1?'':'s'} importado${its.length===1?'':'s'} em ${acc.name}${created?' (conta criada)':''}${pjN?` · ${pjN} cliente${pjN===1?'':'s'} PJ criado${pjN===1?'':'s'}`:''}`);
     if(!pending.length)location.hash='#resumo';else render();
@@ -1130,6 +1139,7 @@ document.addEventListener('change',e=>{
   else if(d.pcat){const [i,j]=d.pcat.split(':').map(Number);const it=pending[i]&&pending[i].items[j];if(it){it.cat=el.value;it.catTouched=true;delete it.pjNew}}
   else if(d.gp){const p=gpick[RP.gk];if(el.checked)p.add(d.gp);else{p.delete(d.gp);if(RP.gsel===d.gp)RP.gsel=''}saveGp();const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(el.name==='card'&&el.form&&el.form.id==='fatf'){const c=S.accounts.find(x=>x.id===el.value);const v=c?Math.max(0,-balance(c)):0;el.form.val.value=v?v.toFixed(2).replace('.',','):'';$('#fatinfo').textContent=c?'Fatura em aberto: '+fmt(v):''}
+  else if(el.form&&el.form.id==='txf'&&['cat','kind','acc','other'].includes(el.name)){updTxXf()}
   else if(el.form&&el.form.id==='parcf'){if(el.name==='date')fillParcFirst();updParc()}
   else if(el.id==='gy'){RP.gy=el.value;RP.gsel='';const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(el.id==='rper'){RP.per=el.value;render()}
@@ -1193,6 +1203,11 @@ document.addEventListener('submit',e=>{
     const v=Math.abs(num(fd.get('val')));if(isNaN(v)||!v){toast('Informe um valor válido.');return}
     const old=t.date.slice(0,7);
     t.date=fd.get('date');t.desc=String(fd.get('desc')).trim()||t.desc;t.amt=r2(fd.get('kind')==='r'?v:-v);t.acc=fd.get('acc')||t.acc;if(fd.get('cat')&&fd.get('cat')!=='__newcat')t.cat=fd.get('cat');
+    if(!$('#txxf').hidden){const oth=fd.get('other')||'';const p=pairOf(t);
+      if(!oth&&p){delete p.xfer;delete t.xfer}
+      else if(oth&&p&&p.acc!==oth){p.acc=oth}
+      else if(oth&&!p){let c=S.tx.filter(u=>!u.xfer&&u.acc===oth&&u.id!==t.id&&Math.abs(u.amt+t.amt)<0.005&&dayDiff(u.date,t.date)<=5).sort((a,b)=>dayDiff(a.date,t.date)-dayDiff(b.date,t.date))[0];const x='x'+uid();
+        if(c){c.xfer=x;t.xfer=x;if(kindOf(c.cat)!=='t')c.cat=t.cat}else{c={id:uid(),acc:oth,date:t.date,desc:(t.amt<0?'Transferência de ':'Transferência para ')+accName(t.acc),amt:r2(-t.amt),cat:kindOf(t.cat)==='t'?t.cat:'transf',fitid:'',xfer:x};S.tx.push(c);t.xfer=x}}}
     const ms=[old,t.date.slice(0,7)];if(t.xfer){for(const x of S.tx)if(x.xfer===t.xfer&&x.id!==t.id){ms.push(x.date.slice(0,7));x.amt=r2(-t.amt);x.date=t.date;ms.push(t.date.slice(0,7))}}touch(...ms);closeTx();render();toast(t.xfer?'Transferência atualizada nas duas contas':'Lançamento atualizado');
   }
   else if(f.id==='ecnew'){const name=String(fd.get('name')).trim();if(!name)return;newCat(name,fd.get('kind'),0,fd.get('parent'));f.reset();fillEc();f.parent.innerHTML=parentOpts('');toast('“'+name+'” criado')}
