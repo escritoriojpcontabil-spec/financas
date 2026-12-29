@@ -571,7 +571,7 @@ function apply(d){
   if(S.lock&&!demo)lockNow();else unlockUI();
   if(!demo&&store.mode!=='blocked'){const n=mergeDupCats();if(n)setTimeout(()=>toast(n===1?'Juntei 1 grupo repetido':'Juntei '+n+' grupos repetidos'),800)}
   if(!demo&&store.mode!=='blocked'){let fx=0;const fms=new Set();for(const c of S.cats)if(/&(amp|quot|lt|gt|#0?39);/i.test(c.name)){c.name=unent(c.name);fx++}for(const t of S.tx)if(/&(amp|quot|lt|gt|#0?39);/i.test(t.desc)){t.desc=unent(t.desc);fms.add(t.date.slice(0,7))}if(fx||fms.size)touch('cfg',...fms)}
-  if(!demo&&store.mode!=='blocked'){const before=new Set(S.tx.filter(t=>t.xfer).map(t=>t.id));const n=linkTransfers();if(n){touch(...new Set(S.tx.filter(t=>t.xfer&&!before.has(t.id)).map(t=>t.date.slice(0,7))));render()}}
+  if(!demo&&store.mode!=='blocked'){const before=new Set(S.tx.filter(t=>t.xfer).map(t=>t.id));const n=linkTransfers();fixFat();if(n){touch(...new Set(S.tx.filter(t=>t.xfer&&!before.has(t.id)).map(t=>t.date.slice(0,7))));render()}}
 }
 function loadDemo(){
   demo=true;
@@ -848,9 +848,16 @@ function fillPk(){
   const it=(c,cls)=>`<button type="button" class="${cls}${c.id===cur?' on':''}" data-pk="${esc(c.id)}">${esc(c.name)}</button>`;
   const auto=pkSel&&pkSel.querySelector('option[value=""]')&&!q?`<div class="pg"><button type="button" class="ps${cur===''?' on':''}" data-pk="">Automática (pela descrição)</button></div>`:'';
   const html=['d','r','t'].flatMap(mains).map(c=>{const ks=kids(c.id),mm=!q||nd(c.name).includes(q),kk=ks.filter(x=>mm||nd(x.name).includes(q));if(!mm&&!kk.length)return'';return ks.length?`<div class="pg"><div class="pm ttl">${esc(c.name)}</div>${c.id===cur?it(c,'ps'):''}${kk.map(x=>it(x,'ps')).join('')}</div>`:`<div class="pg">${it(c,'pm')}</div>`}).join('');
-  $('#pkl').innerHTML=auto+(html||'<p class="note">Nenhuma categoria encontrada.</p>');
+  const pt=pkTx();let cardH='';if(pt){const p=pairOf(pt);const cs=S.accounts.filter(a=>a.type==='cartao'&&a.id!==pt.acc&&(!q||nd(a.name).includes(q)||nd('cartao credito fatura').includes(q)));const pa=S.accounts.find(a=>a.id===pt.acc);
+    if(pt.amt<0&&pa&&pa.type!=='cartao'&&(cs.length||!q))cardH=`<div class="pg"><div class="pm ttl">💳 CARTÕES DE CRÉDITO — pagamento de fatura</div>${cs.map(a=>`<button type="button" class="ps${p&&p.acc===a.id?' on':''}" data-pk="__card:${esc(a.id)}">${esc(a.name)}</button>`).join('')}<button type="button" class="ps" data-pk="__card:__new">+ Criar cartão de crédito ${esc(bankName(pa.bank))}</button></div>`}
+  $('#pkl').innerHTML=auto+cardH+(html||(cardH?'':'<p class="note">Nenhuma categoria encontrada.</p>'));
 }
-function pick(v){const s=pkSel;$('#pk').hidden=true;pkSel=null;if(!s)return;if(![...s.options].some(o=>o.value===v))return;s.value=v;s.dispatchEvent(new Event('change',{bubbles:true}))}
+function pkTx(){const s=pkSel;if(!s)return null;const id=s.dataset.ch==='cat'?s.dataset.id:(s.form&&s.form.id==='txf'?editId:null);return id?S.tx.find(x=>x.id===id):null}
+function pick(v){const s=pkSel;if(v&&v.startsWith('__card:')){const t=pkTx();$('#pk').hidden=true;pkSel=null;if(!t)return;let cid=v.slice(7);
+    if(cid==='__new'){const ca=S.accounts.find(a=>a.id===t.acc);const nc={id:uid(),name:(ca?bankName(ca.bank):'Cartão')+' · Cartão',bank:ca?ca.bank:'',type:'cartao',acct:'',initial:0};S.accounts.push(nc);cid=nc.id;touch('cfg')}
+    if(s.form&&s.form.id==='txf'){const f=s.form;const fc=fatCat();if(![...f.cat.options].some(o=>o.value===fc))f.cat.innerHTML=catOpts(fc);f.cat.value=fc;if(![...f.other.options].some(o=>o.value===cid))updTxXf();f.other.value=cid;f.other.dataset.touched='1';updTxXf();return}
+    linkTo(t,cid);render();toast('Pagamento ligado a '+accName(cid));return}
+  $('#pk').hidden=true;pkSel=null;if(!s)return;if(![...s.options].some(o=>o.value===v))return;s.value=v;s.dispatchEvent(new Event('change',{bubbles:true}))}
 let ceId=null;
 function openCe(id){
   const c=catById(id);if(!c)return;ceId=id;const f=$('#cef');const sub=isSub(c),core=CORE.includes(c.id),ks=kids(c.id);
@@ -989,10 +996,21 @@ function closeEc(){
 }
 let editId=null;
 const pairOf=t=>t&&t.xfer?S.tx.find(x=>x.xfer===t.xfer&&x.id!==t.id):null;
-function xferLabel(t){const p=pairOf(t);if(!p)return'';const from=t.amt<0?t.acc:p.acc,to=t.amt<0?p.acc:t.acc;return`Transferência de ${accName(from)} para ${accName(to)}`}
-const xfTag=t=>{const l=xferLabel(t);return l?` <small class="xftag">⇄ ${esc(l.replace('Transferência ',''))}</small>`:''};
+function xferLabel(t){const p=pairOf(t);if(!p)return'';const from=t.amt<0?t.acc:p.acc,to=t.amt<0?p.acc:t.acc;const ta=S.accounts.find(a=>a.id===to),fa=S.accounts.find(a=>a.id===from);if(ta&&ta.type==='cartao'&&!(fa&&fa.type==='cartao'))return`Pagamento de fatura do ${accName(to)} com ${accName(from)}`;return`Transferência de ${accName(from)} para ${accName(to)}`}
+const xfTag=t=>{const l=xferLabel(t);return l?` <small class="xftag">${l.startsWith('Pagamento')?'💳 '+esc(l):'⇄ '+esc(l.replace('Transferência ',''))}</small>`:''};
 function dayDiff(a,b){return Math.abs((new Date(a+'T12:00')-new Date(b+'T12:00'))/864e5)}
+function fixFat(){const ms=new Set();const card=id=>(S.accounts.find(a=>a.id===id)||{}).type==='cartao';const has=S.tx.some(t=>t.xfer&&card(t.acc));if(!has)return 0;let fc=null;
+  for(const t of S.tx){if(!t.xfer)continue;const p=pairOf(t);if(!p||card(t.acc)===card(p.acc))continue;fc=fc||fatCat();if(t.cat!==fc){t.cat=fc;ms.add(t.date.slice(0,7))}}
+  if(ms.size)touch(...ms);return ms.size}
 function linkTransfers(){let n=0;const free=S.tx.filter(t=>!t.xfer&&kindOf(t.cat)==='t');const neg=free.filter(t=>t.amt<0);for(const t of free){if(t.amt<=0||t.xfer)continue;const c=neg.filter(u=>!u.xfer&&u.acc!==t.acc&&Math.abs(u.amt+t.amt)<0.005&&dayDiff(u.date,t.date)<=3).sort((a,b)=>dayDiff(a.date,t.date)-dayDiff(b.date,t.date))[0];if(c){const x='x'+uid();t.xfer=x;c.xfer=x;n++}}return n}
+function trCat(){return catById('transf')?'transf':((S.cats.find(c=>c.kind==='t')||{}).id||'transf')}
+function fatCat(){let c=S.cats.find(c=>!c.parent&&/^pagamentos? de faturas?/i.test(nd(c.name)));if(!c){c={id:'fatura',name:'PAGAMENTO DE FATURAS',kind:'t',color:'#7c3aed',budget:0,parent:''};if(catById('fatura'))c.id=uid();S.cats.push(c);touch('cfg')}return c.id}
+function linkTo(t,oth){if(t.xfer){const p=pairOf(t);if(p&&p.acc===oth)return;for(const u of S.tx)if(u.xfer===t.xfer&&u.id!==t.id)delete u.xfer;delete t.xfer}
+  const isCard=(S.accounts.find(a=>a.id===oth)||{}).type==='cartao',fromCard=(S.accounts.find(a=>a.id===t.acc)||{}).type==='cartao';
+  if(isCard!==fromCard)t.cat=fatCat();else if(kindOf(t.cat)!=='t')t.cat=trCat();
+  let c=S.tx.filter(u=>!u.xfer&&u.acc===oth&&u.id!==t.id&&Math.abs(u.amt+t.amt)<0.005&&dayDiff(u.date,t.date)<=5).sort((a,b)=>dayDiff(a.date,t.date)-dayDiff(b.date,t.date))[0];const x='x'+uid();const card=(S.accounts.find(a=>a.id===oth)||{}).type==='cartao';
+  if(c){c.xfer=x;t.xfer=x;if(kindOf(c.cat)!=='t'||isCard!==fromCard)c.cat=t.cat}else{c={id:uid(),acc:oth,date:t.date,desc:card&&t.amt<0?'Pagamento recebido - fatura paga com '+accName(t.acc):(t.amt<0?'Transferência de ':'Transferência para ')+accName(t.acc),amt:r2(-t.amt),cat:t.cat,fitid:'',xfer:x};S.tx.push(c);t.xfer=x}
+  touch(t.date.slice(0,7),c.date.slice(0,7));return c}
 function mergeDupCats(){let n=0;const ms=new Set();
   for(;;){const seen=new Map();let dup=null;
     for(const c of S.cats){const k=(c.parent||'')+'|'+nd(c.name).replace(/\s+/g,' ').trim();if(seen.has(k)){dup=[seen.get(k),c];break}seen.set(k,c)}
@@ -1005,14 +1023,15 @@ function mergeDupCats(){let n=0;const ms=new Set();
   if(n)touch('cfg',...ms);return n}
 const isFat=t=>/fatura|cart[aã]o de cr[eé]dito/i.test(t.desc||'');
 function sameAll(t){const k=nd(t.desc).replace(/\d+/g,'').trim();return S.tx.filter(u=>u.id!==t.id&&u.acc===t.acc&&!u.xfer&&Math.sign(u.amt)===Math.sign(t.amt)&&nd(u.desc).replace(/\d+/g,'').trim()===k)}
-function updTxXf(){const f=$('#txf');const t=S.tx.find(x=>x.id===editId);if(!t)return;const k=kindOf(f.cat.value);const fat=isFat({desc:f.desc.value})&&f.kind.value!=='r';const show=k==='t'||!!t.xfer||fat;$('#txxf').hidden=!show;if(!show)return;const out=f.kind.value!=='r';const p=pairOf(t);const cur=f.acc.value;const curA=S.accounts.find(a=>a.id===cur);
+function updTxXf(){const f=$('#txf');const t=S.tx.find(x=>x.id===editId);if(!t)return;const k=kindOf(f.cat.value);const fat=(isFat({desc:f.desc.value})||(S.accounts.find(a=>a.id===f.other.value)||{}).type==='cartao'||kindOf(f.cat.value)!=='d'&&/fatura/i.test((catById(f.cat.value)||{}).name||''))&&f.kind.value!=='r';const show=k==='t'||!!t.xfer||fat;$('#txxf').querySelector('b').textContent='';$('#txxf').hidden=!show;if(!show)return;const out=f.kind.value!=='r';const p=pairOf(t);const cur=f.acc.value;const curA=S.accounts.find(a=>a.id===cur);
   $('#txxfq').textContent=fat?'Pago para o cartão':out?'Foi para a conta':'Veio da conta';
   let o=f.other.dataset.touched?f.other.value:(p?p.acc:'');if(!o&&fat&&!f.other.dataset.touched){const card=S.accounts.find(a=>a.type==='cartao'&&curA&&a.bank===curA.bank)||S.accounts.find(a=>a.type==='cartao');o=card?card.id:'__newcard'}
   const others=S.accounts.filter(a=>a.id!==cur);const cards=others.filter(a=>a.type==='cartao'),bnk=others.filter(a=>a.type!=='cartao');
   const opt=a=>`<option value="${esc(a.id)}"${a.id===o?' selected':''}>${esc(a.name)}</option>`;
   f.other.innerHTML='<option value="">— não informado —</option>'+(cards.length?`<optgroup label="Cartões de crédito">${cards.map(opt).join('')}</optgroup>`:'')+(bnk.length?`<optgroup label="Contas">${bnk.map(opt).join('')}</optgroup>`:'')+(out?`<option value="__newcard"${o==='__newcard'?' selected':''}>+ Criar cartão de crédito ${esc(curA?bankName(curA.bank):'')}</option>`:'');
   const oa=f.other.value;const B=oa==='__newcard'?'novo cartão '+(curA?bankName(curA.bank):''):oa?accName(oa):'?';const A=accName(cur);
-  $('#txxfl').textContent='⇄ '+(fat?'Pagamento de fatura: ':'Transferência de ')+(out?A:B)+' para '+(out?B:A);
+  const isC=id=>(S.accounts.find(a=>a.id===id)||{}).type==='cartao';const toCard=oa==='__newcard'||isC(oa)?(out):isC(cur)&&!out;
+  $('#txxfl').textContent=toCard?'💳 Pagamento de fatura do '+(out?B:A)+' com '+(out?A:B):'⇄ Transferência de '+(out?A:B)+' para '+(out?B:A);
   const same=p?[]:sameAll(t);$('#txxfall').hidden=!(oa&&same.length);$('#txxfalll').textContent=`Aplicar também aos outros ${same.length} lançamento${same.length===1?'':'s'} "${t.desc.slice(0,40)}" desta conta`;
   $('#txxfn').textContent=p?'Ligada ao lançamento da outra conta: ao salvar, valor e data são atualizados nos dois.':oa?(oa==='__newcard'?'Ao salvar, o cartão é criado e o pagamento entra nele como "pagamento recebido". A fatura do cartão diminui.':'Ao salvar, o app procura esse valor na outra conta e liga os dois. Se não encontrar, cria o lançamento lá.'):'Escolha a outra conta para registrar de onde veio ou para onde foi.'}
 function openTx(id){
@@ -1120,7 +1139,7 @@ document.addEventListener('click',e=>{
     const ms=new Set();
     for(const x of its){S.tx.push({id:uid(),acc:acc.id,date:x.date,desc:x.desc,amt:x.amt,cat:x.cat,fitid:x.fitid||''});ms.add(x.date.slice(0,7))}
     if(P.kind!=='csv'&&P.p.bal!=null){const bd=P.p.balDate||its.map(x=>x.date).sort().pop();if(!acc.balDate||bd>=acc.balDate){const s=S.tx.reduce((t,x)=>x.acc===acc.id&&x.date<=bd?t+x.amt:t,0);acc.initial=r2(P.p.bal-s);acc.balDate=bd}}
-    const lk=linkTransfers();if(lk)S.tx.filter(t=>t.xfer).forEach(t=>ms.add(t.date.slice(0,7)));
+    const lk=linkTransfers();fixFat();if(lk)S.tx.filter(t=>t.xfer).forEach(t=>ms.add(t.date.slice(0,7)));
     touch('cfg',...ms);pending.splice(i,1);month=[...ms].sort().pop();
     toast(`${its.length} lançamento${its.length===1?'':'s'} importado${its.length===1?'':'s'} em ${acc.name}${created?' (conta criada)':''}${pjN?` · ${pjN} cliente${pjN===1?'':'s'} PJ criado${pjN===1?'':'s'}`:''}`);
     if(!pending.length)location.hash='#resumo';else render();
@@ -1230,13 +1249,12 @@ document.addEventListener('submit',e=>{
     if(!$('#txxf').hidden){let oth=fd.get('other')||'';const p=pairOf(t);const all=fd.get('xfall')&&!p?sameAll(t):[];
       if(oth==='__newcard'){const ca=S.accounts.find(a=>a.id===t.acc);const nc={id:uid(),name:(ca?bankName(ca.bank):'Cartão')+' · Cartão',bank:ca?ca.bank:'',type:'cartao',acct:'',initial:0};S.accounts.push(nc);oth=nc.id;touch('cfg')}
       if(oth&&kindOf(t.cat)!=='t'&&catById('transf'))t.cat='transf';
-      const linkOne=(t)=>{let c=S.tx.filter(u=>!u.xfer&&u.acc===oth&&u.id!==t.id&&Math.abs(u.amt+t.amt)<0.005&&dayDiff(u.date,t.date)<=5).sort((a,b)=>dayDiff(a.date,t.date)-dayDiff(b.date,t.date))[0];const x='x'+uid();const card=(S.accounts.find(a=>a.id===oth)||{}).type==='cartao';
-        if(c){c.xfer=x;t.xfer=x;if(kindOf(c.cat)!=='t')c.cat=t.cat}else{c={id:uid(),acc:oth,date:t.date,desc:card&&t.amt<0?'Pagamento recebido - fatura paga com '+accName(t.acc):(t.amt<0?'Transferência de ':'Transferência para ')+accName(t.acc),amt:r2(-t.amt),cat:kindOf(t.cat)==='t'?t.cat:'transf',fitid:'',xfer:x};S.tx.push(c);t.xfer=x}};
+      const linkOne=t=>linkTo(t,oth);
       if(oth&&all.length){for(const u of all){if(kindOf(u.cat)!=='t'&&catById('transf'))u.cat=t.cat;linkOne(u);touch(u.date.slice(0,7))}}
       if(!oth&&p){delete p.xfer;delete t.xfer}
       else if(oth&&p&&p.acc!==oth){p.acc=oth}
       else if(oth&&!p){linkOne(t)}}
-    const ms=[old,t.date.slice(0,7)];if(t.xfer){for(const x of S.tx)if(x.xfer===t.xfer&&x.id!==t.id){ms.push(x.date.slice(0,7));x.amt=r2(-t.amt);x.date=t.date;ms.push(t.date.slice(0,7))}}touch(...ms);closeTx();render();toast(t.xfer?'Transferência atualizada nas duas contas':'Lançamento atualizado');
+    fixFat();const ms=[old,t.date.slice(0,7)];if(t.xfer){for(const x of S.tx)if(x.xfer===t.xfer&&x.id!==t.id){ms.push(x.date.slice(0,7));x.amt=r2(-t.amt);x.date=t.date;ms.push(t.date.slice(0,7))}}touch(...ms);closeTx();render();toast(t.xfer?'Transferência atualizada nas duas contas':'Lançamento atualizado');
   }
   else if(f.id==='ecnew'){const name=String(fd.get('name')).trim();if(!name)return;newCat(name,fd.get('kind'),0,fd.get('parent'));f.reset();fillEc();f.parent.innerHTML=parentOpts('');toast('“'+name+'” criado')}
   else if(f.id==='catf'){const name=String(fd.get('name')).trim();if(!name)return;const id=newCat(name,fd.get('kind'),0,fd.get('parent'));const el=dlgSel;closeCatDlg(false);
@@ -1252,7 +1270,7 @@ document.addEventListener('submit',e=>{
   else if(f.id==='newacc'||f.id==='newaccm'){ensureReal();const bank=fd.get('bank'),type=fd.get('type');const n=num(fd.get('init'));S.accounts.push({id:uid(),name:String(fd.get('name')).trim()||defName({bank,type,acct:''}),bank,type,acct:'',initial:isNaN(n)?0:r2(n)});touch('cfg');render();toast('Conta criada')}
 });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Enter'&&e.target.id==='pkq'){e.preventDefault();const b=$('#pkl [data-pk]:not([data-pk=""])')||$('#pkl [data-pk]');if(b)pick(b.dataset.pk);return}
+  if(e.key==='Enter'&&e.target.id==='pkq'){e.preventDefault();const b=$('#pkl [data-pk]:not([data-pk=""]):not([data-pk^="__card"])')||$('#pkl [data-pk]');if(b)pick(b.dataset.pk);return}
   if(e.key==='Escape'){if(!$('#parcdlg').hidden&&$('#pk').hidden){$('#parcdlg').hidden=true;return}const na=$('#nadlg');if(na&&!na.hidden){na.hidden=true;return}const fa=$('#fatdlg');if(fa&&!fa.hidden){fa.hidden=true;return}if(!$('#pk').hidden){$('#pk').hidden=true;pkSel=null}else if(!$('#cedlg').hidden)closeCe();else if(!$('#catdlg').hidden)closeCatDlg(true);else if(!$('#ecdlg').hidden)closeEc();else if(!$('#txdlg').hidden)closeTx()}
   else if(e.key==='Enter'&&e.target.classList&&e.target.classList.contains('ed'))openTx(e.target.dataset.id)});
 document.addEventListener('dragover',e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){e.preventDefault();const d=$('#drop');if(d)d.classList.add('over')}});
