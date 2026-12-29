@@ -267,7 +267,7 @@ body.locked>header,body.locked>main,body.locked>.demo{visibility:hidden}
 #toast{position:fixed;left:50%;top:16px;transform:translate(-50%,-140%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;transition:transform .25s;z-index:30;max-width:calc(100% - 24px)}
 #toast.show{transform:translate(-50%,0)}
 </style>
-<div id="txdlg" class="modal" hidden><form id="txf" class="box" role="dialog" aria-label="Editar lançamento"><h3>Editar lançamento</h3><label class="fld">Data<input type="date" name="date" required></label><label class="fld">Descrição<input name="desc" required></label><div class="row2"><label class="fld">Valor<input name="val" inputmode="decimal" required></label><label class="fld">Tipo<select name="kind"><option value="d">Saída (despesa)</option><option value="r">Entrada (receita)</option></select></label></div><label class="fld">Conta<select name="acc"></select></label><label class="fld">Grupo / subgrupo<select name="cat" class="cpk"></select></label><div id="txxf" class="sec2" style="padding:12px;gap:8px" hidden><b id="txxfl">⇄ Transferência</b><label class="fld"><span id="txxfq">Outra conta da transferência</span><select name="other"></select></label><p class="note" id="txxfn" style="margin:0;font-size:13px"></p></div><div class="inline"><button class="primary">Salvar</button><button type="button" class="ghost" data-act="txcancel">Cancelar</button><button type="button" class="danger" data-act="txdel" style="margin-left:auto">Excluir</button></div></form></div>
+<div id="txdlg" class="modal" hidden><form id="txf" class="box" role="dialog" aria-label="Editar lançamento"><h3>Editar lançamento</h3><label class="fld">Data<input type="date" name="date" required></label><label class="fld">Descrição<input name="desc" required></label><div class="row2"><label class="fld">Valor<input name="val" inputmode="decimal" required></label><label class="fld">Tipo<select name="kind"><option value="d">Saída (despesa)</option><option value="r">Entrada (receita)</option></select></label></div><label class="fld">Conta<select name="acc"></select></label><label class="fld">Grupo / subgrupo<select name="cat" class="cpk"></select></label><div id="txxf" class="sec2" style="padding:12px;gap:8px" hidden><b id="txxfl">⇄ Transferência</b><label class="fld"><span id="txxfq">Outra conta da transferência</span><select name="other"></select></label><p class="note" id="txxfn" style="margin:0;font-size:13px"></p><label class="chk" id="txxfall" hidden style="font-size:14px"><input type="checkbox" name="xfall"> <span id="txxfalll">Aplicar a todos iguais desta conta</span></label></div><div class="inline"><button class="primary">Salvar</button><button type="button" class="ghost" data-act="txcancel">Cancelar</button><button type="button" class="danger" data-act="txdel" style="margin-left:auto">Excluir</button></div></form></div>
 <div id="ecdlg" class="modal" hidden><div class="box" role="dialog" aria-label="Editar grupos" style="width:min(560px,100%);max-height:calc(100vh - 32px);overflow:auto"><h3>Editar grupos</h3><p class="note" style="margin:0">Mude o nome direto no campo, troque o tipo ou exclua com ×. Os lançamentos de uma subcategoria excluída vão para a categoria principal dela.</p><div id="eclist"></div><form id="ecnew" class="inline" style="margin:0"><label class="fld" style="flex:1 1 180px">Novo grupo ou subgrupo<input name="name" required></label><label class="fld">Colocar no grupo<select name="parent"></select></label><label class="fld">Tipo<select name="kind"><option value="d">Despesa</option><option value="r">Receita</option><option value="t">Transferência</option></select></label><button class="ghost">Adicionar</button></form><div class="inline" style="margin:0"><button type="button" class="primary" data-act="ecclose">Concluir</button></div></div></div>
 <div id="cedlg" class="modal" hidden><form id="cef" class="box" role="dialog" aria-labelledby="ceh"><h3 id="ceh">Editar</h3><label class="fld">Nome<input name="name" required></label><label class="fld" id="cekind">Tipo<select name="kind"><option value="d">Despesa</option><option value="r">Receita</option><option value="t">Transferência</option></select></label><label class="fld" id="cepar">Grupo<select name="parent"></select></label><p class="note" id="cenote" style="margin:0"></p><label class="fld" id="cemove"><span id="cemovel">Mover lançamentos para</span><select name="move"></select></label><div class="inline" style="margin:0"><button class="primary">Salvar</button><button type="button" class="ghost" data-act="cecancel">Cancelar</button><button type="button" class="danger" id="cedel" data-act="cedel" style="margin-left:auto">Excluir</button></div></form></div>
 <div id="pk" class="modal" hidden><div class="box pkbox" role="dialog" aria-label="Escolher categoria"><input id="pkq" type="search" placeholder="Buscar grupo ou subgrupo" aria-label="Buscar grupo ou subgrupo"><div id="pkl"></div><div class="inline" style="margin:0"><button type="button" class="ghost" data-pk="__newcat">+ Novo grupo ou subgrupo</button><button type="button" class="ghost" data-pk="__editcat">✎ Editar grupos</button><button type="button" class="ghost" data-act="pkclose" style="margin-left:auto">Fechar</button></div></div></div>
@@ -381,8 +381,9 @@ function parseDate(s){
 }
 function decode(buf){try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){return new TextDecoder('windows-1252').decode(buf)}}
 function detectBank(s){const n=' '+nd(s)+' ';for(const [k,c] of BANK_KEYS)if(n.includes(' '+k+' '))return c;return ''}
+const unent=x=>String(x).replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'");
 function parseOFX(t){
-  const g=(s,tag)=>{const m=s.match(new RegExp('<'+tag+'>\\s*([^<\\r\\n]*)','i'));return m?m[1].trim():''};
+  const g=(s,tag)=>{const m=s.match(new RegExp('<'+tag+'>\\s*([^<\\r\\n]*)','i'));return m?unent(m[1].trim()):''};
   const cc=/<CCSTMTRS>|<CREDITCARDMSGSRSV1>/i.test(t);
   const lb=t.split(/<LEDGERBAL>/i)[1]||'';
   const bal=lb?num(g(lb,'BALAMT')):NaN;
@@ -568,6 +569,7 @@ function apply(d){
   for(const P of pending){if(P.target!=='new'&&!S.accounts.some(a=>a.id===P.target))P.target='new';markDup(P)}
   $('#demo').hidden=!demo;status();render();
   if(S.lock&&!demo)lockNow();else unlockUI();
+  if(!demo&&store.mode!=='blocked'){let fx=0;const fms=new Set();for(const c of S.cats)if(/&(amp|quot|lt|gt|#0?39);/i.test(c.name)){c.name=unent(c.name);fx++}for(const t of S.tx)if(/&(amp|quot|lt|gt|#0?39);/i.test(t.desc)){t.desc=unent(t.desc);fms.add(t.date.slice(0,7))}if(fx||fms.size)touch('cfg',...fms)}
   if(!demo&&store.mode!=='blocked'){const before=new Set(S.tx.filter(t=>t.xfer).map(t=>t.id));const n=linkTransfers();if(n){touch(...new Set(S.tx.filter(t=>t.xfer&&!before.has(t.id)).map(t=>t.date.slice(0,7))));render()}}
 }
 function loadDemo(){
@@ -990,12 +992,23 @@ function xferLabel(t){const p=pairOf(t);if(!p)return'';const from=t.amt<0?t.acc:
 const xfTag=t=>{const l=xferLabel(t);return l?` <small class="xftag">⇄ ${esc(l.replace('Transferência ',''))}</small>`:''};
 function dayDiff(a,b){return Math.abs((new Date(a+'T12:00')-new Date(b+'T12:00'))/864e5)}
 function linkTransfers(){let n=0;const free=S.tx.filter(t=>!t.xfer&&kindOf(t.cat)==='t');const neg=free.filter(t=>t.amt<0);for(const t of free){if(t.amt<=0||t.xfer)continue;const c=neg.filter(u=>!u.xfer&&u.acc!==t.acc&&Math.abs(u.amt+t.amt)<0.005&&dayDiff(u.date,t.date)<=3).sort((a,b)=>dayDiff(a.date,t.date)-dayDiff(b.date,t.date))[0];if(c){const x='x'+uid();t.xfer=x;c.xfer=x;n++}}return n}
-function updTxXf(){const f=$('#txf');const t=S.tx.find(x=>x.id===editId);if(!t)return;const k=kindOf(f.cat.value);const show=k==='t'||!!t.xfer;$('#txxf').hidden=!show;if(!show)return;const out=f.kind.value!=='r';$('#txxfq').textContent=out?'Foi para a conta':'Veio da conta';const p=pairOf(t);const cur=f.acc.value;const o=f.other.value||(p?p.acc:'');f.other.innerHTML='<option value="">— não informado —</option>'+S.accounts.filter(a=>a.id!==cur).map(a=>`<option value="${esc(a.id)}"${a.id===o?' selected':''}>${esc(a.name)}</option>`).join('');const oa=f.other.value;const A=accName(cur),B=oa?accName(oa):'?';$('#txxfl').textContent='⇄ Transferência de '+(out?A:B)+' para '+(out?B:A);$('#txxfn').textContent=p?'Ligada ao lançamento da outra conta: ao salvar, valor e data são atualizados nos dois.':oa?'Ao salvar, o app procura esse valor na outra conta e liga os dois. Se não encontrar, cria o lançamento lá.':'Escolha a outra conta para registrar de onde veio ou para onde foi.'}
+const isFat=t=>/fatura|cart[aã]o de cr[eé]dito/i.test(t.desc||'');
+function sameAll(t){const k=nd(t.desc).replace(/\d+/g,'').trim();return S.tx.filter(u=>u.id!==t.id&&u.acc===t.acc&&!u.xfer&&Math.sign(u.amt)===Math.sign(t.amt)&&nd(u.desc).replace(/\d+/g,'').trim()===k)}
+function updTxXf(){const f=$('#txf');const t=S.tx.find(x=>x.id===editId);if(!t)return;const k=kindOf(f.cat.value);const fat=isFat({desc:f.desc.value})&&f.kind.value!=='r';const show=k==='t'||!!t.xfer||fat;$('#txxf').hidden=!show;if(!show)return;const out=f.kind.value!=='r';const p=pairOf(t);const cur=f.acc.value;const curA=S.accounts.find(a=>a.id===cur);
+  $('#txxfq').textContent=fat?'Pago para o cartão':out?'Foi para a conta':'Veio da conta';
+  let o=f.other.dataset.touched?f.other.value:(p?p.acc:'');if(!o&&fat&&!f.other.dataset.touched){const card=S.accounts.find(a=>a.type==='cartao'&&curA&&a.bank===curA.bank)||S.accounts.find(a=>a.type==='cartao');o=card?card.id:'__newcard'}
+  const others=S.accounts.filter(a=>a.id!==cur);const cards=others.filter(a=>a.type==='cartao'),bnk=others.filter(a=>a.type!=='cartao');
+  const opt=a=>`<option value="${esc(a.id)}"${a.id===o?' selected':''}>${esc(a.name)}</option>`;
+  f.other.innerHTML='<option value="">— não informado —</option>'+(cards.length?`<optgroup label="Cartões de crédito">${cards.map(opt).join('')}</optgroup>`:'')+(bnk.length?`<optgroup label="Contas">${bnk.map(opt).join('')}</optgroup>`:'')+(out?`<option value="__newcard"${o==='__newcard'?' selected':''}>+ Criar cartão de crédito ${esc(curA?bankName(curA.bank):'')}</option>`:'');
+  const oa=f.other.value;const B=oa==='__newcard'?'novo cartão '+(curA?bankName(curA.bank):''):oa?accName(oa):'?';const A=accName(cur);
+  $('#txxfl').textContent='⇄ '+(fat?'Pagamento de fatura: ':'Transferência de ')+(out?A:B)+' para '+(out?B:A);
+  const same=p?[]:sameAll(t);$('#txxfall').hidden=!(oa&&same.length);$('#txxfalll').textContent=`Aplicar também aos outros ${same.length} lançamento${same.length===1?'':'s'} "${t.desc.slice(0,40)}" desta conta`;
+  $('#txxfn').textContent=p?'Ligada ao lançamento da outra conta: ao salvar, valor e data são atualizados nos dois.':oa?(oa==='__newcard'?'Ao salvar, o cartão é criado e o pagamento entra nele como "pagamento recebido". A fatura do cartão diminui.':'Ao salvar, o app procura esse valor na outra conta e liga os dois. Se não encontrar, cria o lançamento lá.'):'Escolha a outra conta para registrar de onde veio ou para onde foi.'}
 function openTx(id){
   const t=S.tx.find(x=>x.id===id);if(!t)return;editId=id;const f=$('#txf');
   f.date.value=t.date;f.desc.value=t.desc;f.val.value=Math.abs(t.amt).toFixed(2).replace('.',',');f.kind.value=t.amt>0?'r':'d';
   f.acc.innerHTML=S.accounts.map(a=>`<option value="${esc(a.id)}"${a.id===t.acc?' selected':''}>${esc(a.name)}</option>`).join('');
-  f.cat.innerHTML=catOpts(t.cat);f.cat.value=t.cat;f.other.innerHTML='';updTxXf();$('#txdlg').hidden=false;f.desc.focus();
+  f.cat.innerHTML=catOpts(t.cat);f.cat.value=t.cat;f.other.innerHTML='';delete f.other.dataset.touched;f.xfall.checked=false;updTxXf();$('#txdlg').hidden=false;f.desc.focus();
 }
 function closeTx(){$('#txdlg').hidden=true;editId=null}
 let dlgSel=null,dlgPrev='';
@@ -1139,7 +1152,7 @@ document.addEventListener('change',e=>{
   else if(d.pcat){const [i,j]=d.pcat.split(':').map(Number);const it=pending[i]&&pending[i].items[j];if(it){it.cat=el.value;it.catTouched=true;delete it.pjNew}}
   else if(d.gp){const p=gpick[RP.gk];if(el.checked)p.add(d.gp);else{p.delete(d.gp);if(RP.gsel===d.gp)RP.gsel=''}saveGp();const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(el.name==='card'&&el.form&&el.form.id==='fatf'){const c=S.accounts.find(x=>x.id===el.value);const v=c?Math.max(0,-balance(c)):0;el.form.val.value=v?v.toFixed(2).replace('.',','):'';$('#fatinfo').textContent=c?'Fatura em aberto: '+fmt(v):''}
-  else if(el.form&&el.form.id==='txf'&&['cat','kind','acc','other'].includes(el.name)){updTxXf()}
+  else if(el.form&&el.form.id==='txf'&&['cat','kind','acc','other','desc'].includes(el.name)){if(el.name==='other')el.dataset.touched='1';updTxXf()}
   else if(el.form&&el.form.id==='parcf'){if(el.name==='date')fillParcFirst();updParc()}
   else if(el.id==='gy'){RP.gy=el.value;RP.gsel='';const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(el.id==='rper'){RP.per=el.value;render()}
@@ -1203,11 +1216,15 @@ document.addEventListener('submit',e=>{
     const v=Math.abs(num(fd.get('val')));if(isNaN(v)||!v){toast('Informe um valor válido.');return}
     const old=t.date.slice(0,7);
     t.date=fd.get('date');t.desc=String(fd.get('desc')).trim()||t.desc;t.amt=r2(fd.get('kind')==='r'?v:-v);t.acc=fd.get('acc')||t.acc;if(fd.get('cat')&&fd.get('cat')!=='__newcat')t.cat=fd.get('cat');
-    if(!$('#txxf').hidden){const oth=fd.get('other')||'';const p=pairOf(t);
+    if(!$('#txxf').hidden){let oth=fd.get('other')||'';const p=pairOf(t);const all=fd.get('xfall')&&!p?sameAll(t):[];
+      if(oth==='__newcard'){const ca=S.accounts.find(a=>a.id===t.acc);const nc={id:uid(),name:(ca?bankName(ca.bank):'Cartão')+' · Cartão',bank:ca?ca.bank:'',type:'cartao',acct:'',initial:0};S.accounts.push(nc);oth=nc.id;touch('cfg')}
+      if(oth&&kindOf(t.cat)!=='t'&&catById('transf'))t.cat='transf';
+      const linkOne=(t)=>{let c=S.tx.filter(u=>!u.xfer&&u.acc===oth&&u.id!==t.id&&Math.abs(u.amt+t.amt)<0.005&&dayDiff(u.date,t.date)<=5).sort((a,b)=>dayDiff(a.date,t.date)-dayDiff(b.date,t.date))[0];const x='x'+uid();const card=(S.accounts.find(a=>a.id===oth)||{}).type==='cartao';
+        if(c){c.xfer=x;t.xfer=x;if(kindOf(c.cat)!=='t')c.cat=t.cat}else{c={id:uid(),acc:oth,date:t.date,desc:card&&t.amt<0?'Pagamento recebido - fatura paga com '+accName(t.acc):(t.amt<0?'Transferência de ':'Transferência para ')+accName(t.acc),amt:r2(-t.amt),cat:kindOf(t.cat)==='t'?t.cat:'transf',fitid:'',xfer:x};S.tx.push(c);t.xfer=x}};
+      if(oth&&all.length){for(const u of all){if(kindOf(u.cat)!=='t'&&catById('transf'))u.cat=t.cat;linkOne(u);touch(u.date.slice(0,7))}}
       if(!oth&&p){delete p.xfer;delete t.xfer}
       else if(oth&&p&&p.acc!==oth){p.acc=oth}
-      else if(oth&&!p){let c=S.tx.filter(u=>!u.xfer&&u.acc===oth&&u.id!==t.id&&Math.abs(u.amt+t.amt)<0.005&&dayDiff(u.date,t.date)<=5).sort((a,b)=>dayDiff(a.date,t.date)-dayDiff(b.date,t.date))[0];const x='x'+uid();
-        if(c){c.xfer=x;t.xfer=x;if(kindOf(c.cat)!=='t')c.cat=t.cat}else{c={id:uid(),acc:oth,date:t.date,desc:(t.amt<0?'Transferência de ':'Transferência para ')+accName(t.acc),amt:r2(-t.amt),cat:kindOf(t.cat)==='t'?t.cat:'transf',fitid:'',xfer:x};S.tx.push(c);t.xfer=x}}}
+      else if(oth&&!p){linkOne(t)}}
     const ms=[old,t.date.slice(0,7)];if(t.xfer){for(const x of S.tx)if(x.xfer===t.xfer&&x.id!==t.id){ms.push(x.date.slice(0,7));x.amt=r2(-t.amt);x.date=t.date;ms.push(t.date.slice(0,7))}}touch(...ms);closeTx();render();toast(t.xfer?'Transferência atualizada nas duas contas':'Lançamento atualizado');
   }
   else if(f.id==='ecnew'){const name=String(fd.get('name')).trim();if(!name)return;newCat(name,fd.get('kind'),0,fd.get('parent'));f.reset();fillEc();f.parent.innerHTML=parentOpts('');toast('“'+name+'” criado')}
