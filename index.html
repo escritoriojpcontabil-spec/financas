@@ -37,6 +37,11 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:
 .top h1{font-size:clamp(28px,4vw,40px);line-height:1.05}
 .st{display:block;font-size:13px;opacity:.8;margin-top:6px}
 .mon{display:flex;align-items:center;gap:6px}
+.top .wrap{grid-template-columns:1fr auto auto}
+.gsearch{display:flex;gap:0;min-width:0;width:min(360px,100%)}
+.gsearch input{flex:1;min-width:0;border:0;border-radius:8px 0 0 8px;background:rgba(255,255,255,.95);color:#10131a;padding:0 12px}
+.gsearch button{border:0;border-radius:0 8px 8px 0;background:#fff;cursor:pointer;width:46px;font-size:17px}
+@media(max-width:860px){.top .wrap{grid-template-columns:1fr auto}.gsearch{grid-column:1/-1;width:100%;order:3}.tabs{order:4}}
 .mon strong{min-width:9.5em;text-align:center;font-size:18px}
 .mon button{width:44px;background:rgba(255,255,255,.12);border:0;color:#fff;font-size:22px;cursor:pointer}
 .mon button:hover{background:rgba(255,255,255,.24)}
@@ -54,7 +59,7 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:
 <header class="top">
   <div class="wrap">
     <div><h1>Orçamento pessoal</h1><span id="st" class="st">Carregando…</span> <button id="lockbtn" class="lockb" data-act="lock" hidden>🔒 Bloquear</button> <button id="outbtn" class="lockb" data-act="logout" hidden>Sair</button></div>
-    <div class="mon"><button data-act="prev" aria-label="Mês anterior">‹</button><strong id="mlabel"></strong><button data-act="next" aria-label="Próximo mês">›</button></div>
+    <form id="gsf" class="gsearch" role="search"><input id="gq" type="search" placeholder="Pesquisar em tudo: texto, data ou valor" aria-label="Pesquisar em todos os lançamentos" autocomplete="off"><button aria-label="Pesquisar">🔍</button></form><div class="mon"><button data-act="prev" aria-label="Mês anterior">‹</button><strong id="mlabel"></strong><button data-act="next" aria-label="Próximo mês">›</button></div>
     <nav class="tabs" id="tabs">
       <a href="#resumo">Resumo</a><a href="#lancamentos">Lançamentos</a><a href="#relatorios">Relatórios</a><a href="#orcamento">Orçamento</a><a href="#categorias">Grupos</a><a href="#contas">Contas</a><a href="#importar" class="imp">Importar extrato</a>
     </nav>
@@ -609,16 +614,32 @@ function vTx(){
   const accO='<option value="">Todas as contas</option>'+S.accounts.map(a=>`<option value="${esc(a.id)}"${F.acc===a.id?' selected':''}>${esc(a.name)}</option>`).join('');
   const catO=`<option value="">Todos os grupos</option>`+['d','r','t'].flatMap(tree).map(c=>`<option value="${esc(c.id)}"${F.cat===c.id?' selected':''}>${isSub(c)?'\u00a0\u00a0└ ':''}${esc(c.name)}</option>`).join('');
   const accSel=S.accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')+'<option value="__new">Carteira (nova conta)</option>';
-  return`<section class="sec"><div class="tools"><input type="search" id="q" placeholder="Buscar descrição" value="${esc(F.q)}" aria-label="Buscar"><select id="fa" aria-label="Conta">${accO}</select><select id="fc" aria-label="Categoria">${catO}</select><label class="chk"><input type="checkbox" id="fall"${F.all?' checked':''}> Todos os meses</label><button class="primary" data-act="addtx">Novo lançamento</button><button class="ghost" data-act="xfer">⇄ Transferir entre contas</button></div>
+  return`<section class="sec"><div class="tools"><input type="search" id="q" placeholder="Buscar: texto, 18/12/2026, 12/2026, 587,00, >500, 100-300" value="${esc(F.q)}" aria-label="Buscar"><select id="fa" aria-label="Conta">${accO}</select><select id="fc" aria-label="Categoria">${catO}</select><label class="chk"><input type="checkbox" id="fall"${F.all?' checked':''}> Todos os meses</label><button class="primary" data-act="addtx">Novo lançamento</button><button class="ghost" data-act="xfer">⇄ Transferir entre contas</button></div>
   <form id="xferf" class="addf" ${openXfer?'':'hidden'}><label>Data<input type="date" name="date" value="${month===todayS().slice(0,7)?todayS():month+'-01'}" required></label><label>De (sai da conta)<select name="from" required>${S.accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label><label>Para (entra na conta)<select name="to" required>${S.accounts.map((a,i)=>`<option value="${esc(a.id)}"${i===1?' selected':''}>${esc(a.name)}</option>`).join('')}</select></label><label>Valor<input name="val" inputmode="decimal" placeholder="0,00" required></label><label>Observação (opcional)<input name="obs" placeholder="Ex.: reserva, pagamento de fatura"></label><div class="inline" style="margin:0"><button class="primary">Transferir</button><button type="button" class="ghost" data-act="xfercancel">Cancelar</button></div></form>
   <form id="addf" class="addf" hidden><label>Data<input type="date" name="date" value="${month===todayS().slice(0,7)?todayS():month+'-01'}" required></label><label>Descrição<input name="desc" required></label><label>Valor<input name="val" inputmode="decimal" placeholder="0,00" required></label><label>Tipo<select name="kind"><option value="d">Despesa</option><option value="r">Receita</option></select></label><label>Conta<select name="acc">${accSel}</select></label><label>Grupo / subgrupo<select name="cat" class="cpk"><option value="">Automática</option>${catOpts('')}</select></label><div class="inline" style="margin:0"><button class="primary">Salvar</button><button type="button" class="ghost" data-act="addcancel">Cancelar</button></div></form>
-  <p class="sum" id="txsum"></p><table class="stack"><thead><tr><th>Data</th><th>Descrição</th><th>Conta</th><th>Grupo</th><th class="r">Valor</th><th></th></tr></thead><tbody id="txb"></tbody></table></section>`;
+  <p class="note" style="margin:0 0 4px;font-size:13px">Dica de busca: <b>texto</b> (usinar, ifood) · <b>data</b> 18/12/2026, 18/12, 12/2026 ou 2026 · <b>valor</b> 587,00 (exato), 587 (qualquer centavo), &gt;500, &lt;100, 100-300. Combine: <i>usinar 2026 &gt;500</i>.</p><p class="sum" id="txsum"></p><table class="stack"><thead><tr><th>Data</th><th>Descrição</th><th>Conta</th><th>Grupo</th><th class="r">Valor</th><th></th></tr></thead><tbody id="txb"></tbody></table></section>`;
+}
+/* busca: texto, data (18/12/2026, 18/12, 12/2026, 2026) e valor (587, 587,00, >500, <100, 100-500) */
+function buildQuery(raw){
+  raw=String(raw||'').trim();if(!raw)return null;
+  const toks=raw.match(/[<>]=?\s*[\d.,]+|\S+/g)||[];const tests=[];let hasDate=false;
+  const money=x=>{x=x.replace(/^r\$/i,'');if(!/^\d[\d.]*(,\d{1,2})?$|^\d+(\.\d{1,2})$/.test(x))return null;const dec=/,\d{1,2}$/.test(x)||/^\d+\.\d{1,2}$/.test(x);const v=num(x);return isNaN(v)?null:{v,dec}};
+  for(let tk of toks){tk=tk.trim();let m;
+    if(m=tk.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/)){const y=m[3].length===2?'20'+m[3]:m[3];const d=y+'-'+pad(+m[2])+'-'+pad(+m[1]);tests.push(t=>t.date===d);hasDate=true}
+    else if(m=tk.match(/^(\d{1,2})\/(\d{4})$/)){const k=m[2]+'-'+pad(+m[1]);tests.push(t=>t.date.startsWith(k));hasDate=true}
+    else if(m=tk.match(/^(\d{1,2})\/(\d{1,2})$/)){const k='-'+pad(+m[2])+'-'+pad(+m[1]);tests.push(t=>t.date.endsWith(k));hasDate=true}
+    else if(/^(19|20)\d{2}$/.test(tk)){tests.push(t=>t.date.startsWith(tk));hasDate=true}
+    else if(m=tk.match(/^([<>]=?)\s*([\d.,]+)$/)){const v=num(m[2]);const op=m[1];tests.push(t=>{const a=Math.abs(t.amt);return op==='>'?a>v:op==='>='?a>=v:op==='<'?a<v:a<=v});hasDate=true}
+    else if(m=tk.match(/^([\d.,]+)(?:-|a|até)([\d.,]+)$/)){const a1=num(m[1]),a2=num(m[2]);if(!isNaN(a1)&&!isNaN(a2)){tests.push(t=>{const a=Math.abs(t.amt);return a>=Math.min(a1,a2)-0.004&&a<=Math.max(a1,a2)+0.004});hasDate=true}}
+    else if(money(tk)){const {v,dec}=money(tk);tests.push(t=>{const a=Math.abs(t.amt);return dec?Math.abs(a-v)<0.005:Math.floor(a+1e-9)===Math.floor(v)});hasDate=true}
+    else{const n=nd(tk);if(!n)continue;tests.push(t=>nd(t.desc+' '+catLabel(t.cat)+' '+accName(t.acc)).includes(n))}}
+  if(!tests.length)return null;const f=t=>tests.every(fn=>fn(t));f.hasDate=hasDate;return f;
 }
 function fillTx(){
-  const q=nd(F.q);
-  const L=S.tx.filter(t=>(F.all||t.date.startsWith(month))&&(!F.acc||t.acc===F.acc)&&(!F.cat||t.cat===F.cat||topOf(t.cat)===F.cat)&&(!q||nd(t.desc).includes(q))).sort((a,b)=>b.date.localeCompare(a.date));
+  const qm=buildQuery(F.q);const allM=F.all||(qm&&qm.hasDate);
+  const L=S.tx.filter(t=>(allM||t.date.startsWith(month))&&(!F.acc||t.acc===F.acc)&&(!F.cat||t.cat===F.cat||topOf(t.cat)===F.cat)&&(!qm||qm(t))).sort((a,b)=>b.date.localeCompare(a.date));
   let inn=0,out=0;for(const t of L){if(t.amt>0)inn+=t.amt;else out-=t.amt}
-  $('#txsum').textContent=`${L.length} lançamento${L.length===1?'':'s'}${F.all?'':' em '+mName(month)} · entradas ${fmt(inn)} · saídas ${fmt(out)}${L.length>500?' · mostrando os 500 mais recentes':''}`;
+  $('#txsum').textContent=`${L.length} lançamento${L.length===1?'':'s'}${allM?(F.q?' encontrados em todos os meses':''):' em '+mName(month)} · entradas ${fmt(inn)} · saídas ${fmt(out)}${L.length>500?' · mostrando os 500 mais recentes':''}`;
   $('#txb').innerHTML=L.slice(0,500).map(t=>{const a=S.accounts.find(x=>x.id===t.acc);return`<tr><td>${dBR(t.date)}</td><td class="desc"><button class="lnk" data-act="edittx" data-id="${esc(t.id)}" title="Editar">${esc(t.desc)}</button></td><td><i class="dot" style="background:${a?bankCol(a):'#888'}"></i>${esc(a?a.name:'—')}</td><td><select class="csel cpk" data-ch="cat" data-id="${esc(t.id)}" aria-label="Categoria">${catOpts(t.cat)}</select></td><td class="r ${t.amt<0?'neg':'pos'}">${fmt(t.amt)}</td><td><button class="x" data-act="deltx" data-id="${esc(t.id)}" aria-label="Excluir lançamento">×</button></td></tr>`}).join('')||'<tr><td colspan="6" class="note">Nenhum lançamento encontrado.</td></tr>';
 }
 
@@ -1072,7 +1093,7 @@ document.addEventListener('change',e=>{
   else if(el.id==='restfile'){if(el.files[0])readBackup(el.files[0]);el.value=''}
   else if(el.id==='file'){readFiles([...el.files]);el.value=''}
 });
-document.addEventListener('input',e=>{if(e.target.id==='pkq'){fillPk();return}if(e.target.id==='q'){F.q=e.target.value;fillTx()}else if(e.target.id==='rk')updRule()});
+document.addEventListener('input',e=>{if(e.target.id==='pkq'){fillPk();return}if(e.target.id==='gq'&&!e.target.value&&F.q){F.q='';if(tab==='lancamentos')render();return}if(e.target.id==='q'){const g=$('#gq');if(g)g.value=e.target.value;F.q=e.target.value;fillTx()}else if(e.target.id==='rk')updRule()});
 document.addEventListener('submit',e=>{
   e.preventDefault();const f=e.target,fd=new FormData(f);
   if(f.id==='loginf'){const em=String(fd.get('email')).trim(),pw=String(fd.get('pw')||'');const err=$('#lgerr');err.textContent='';$('#lgbtn').disabled=true;
@@ -1126,6 +1147,7 @@ document.addEventListener('submit',e=>{
       else if(tab==='lancamentos')fillTx();else render()}
     toast('“'+name+'” criado')}
   else if(f.id==='newrule'){addRule(String(fd.get('k')),fd.get('cat'));render()}
+  else if(f.id==='gsf'){const v=String($('#gq').value||'').trim();F.q=v;F.acc='';F.cat='';F.all=true;if(location.hash!=='#lancamentos')location.hash='#lancamentos';else{render()}}
   else if(f.id==='newacc'||f.id==='newaccm'){ensureReal();const bank=fd.get('bank'),type=fd.get('type');const n=num(fd.get('init'));S.accounts.push({id:uid(),name:String(fd.get('name')).trim()||defName({bank,type,acct:''}),bank,type,acct:'',initial:isNaN(n)?0:r2(n)});touch('cfg');render();toast('Conta criada')}
 });
 document.addEventListener('keydown',e=>{
