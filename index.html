@@ -569,6 +569,7 @@ function apply(d){
   for(const P of pending){if(P.target!=='new'&&!S.accounts.some(a=>a.id===P.target))P.target='new';markDup(P)}
   $('#demo').hidden=!demo;status();render();
   if(S.lock&&!demo)lockNow();else unlockUI();
+  if(!demo&&store.mode!=='blocked'){const n=mergeDupCats();if(n)setTimeout(()=>toast(n===1?'Juntei 1 grupo repetido':'Juntei '+n+' grupos repetidos'),800)}
   if(!demo&&store.mode!=='blocked'){let fx=0;const fms=new Set();for(const c of S.cats)if(/&(amp|quot|lt|gt|#0?39);/i.test(c.name)){c.name=unent(c.name);fx++}for(const t of S.tx)if(/&(amp|quot|lt|gt|#0?39);/i.test(t.desc)){t.desc=unent(t.desc);fms.add(t.date.slice(0,7))}if(fx||fms.size)touch('cfg',...fms)}
   if(!demo&&store.mode!=='blocked'){const before=new Set(S.tx.filter(t=>t.xfer).map(t=>t.id));const n=linkTransfers();if(n){touch(...new Set(S.tx.filter(t=>t.xfer&&!before.has(t.id)).map(t=>t.date.slice(0,7))));render()}}
 }
@@ -992,6 +993,16 @@ function xferLabel(t){const p=pairOf(t);if(!p)return'';const from=t.amt<0?t.acc:
 const xfTag=t=>{const l=xferLabel(t);return l?` <small class="xftag">⇄ ${esc(l.replace('Transferência ',''))}</small>`:''};
 function dayDiff(a,b){return Math.abs((new Date(a+'T12:00')-new Date(b+'T12:00'))/864e5)}
 function linkTransfers(){let n=0;const free=S.tx.filter(t=>!t.xfer&&kindOf(t.cat)==='t');const neg=free.filter(t=>t.amt<0);for(const t of free){if(t.amt<=0||t.xfer)continue;const c=neg.filter(u=>!u.xfer&&u.acc!==t.acc&&Math.abs(u.amt+t.amt)<0.005&&dayDiff(u.date,t.date)<=3).sort((a,b)=>dayDiff(a.date,t.date)-dayDiff(b.date,t.date))[0];if(c){const x='x'+uid();t.xfer=x;c.xfer=x;n++}}return n}
+function mergeDupCats(){let n=0;const ms=new Set();
+  for(;;){const seen=new Map();let dup=null;
+    for(const c of S.cats){const k=(c.parent||'')+'|'+nd(c.name).replace(/\s+/g,' ').trim();if(seen.has(k)){dup=[seen.get(k),c];break}seen.set(k,c)}
+    if(!dup)break;let [a,b]=dup;const score=c=>(c.id==='transf'?4:0)+(c.kind==='t'&&/transf/i.test(c.name)?2:0)+(kids(c.id).length?1:0)+(S.tx.some(t=>t.cat===c.id)?.5:0);if(score(b)>score(a))[a,b]=[b,a];
+    for(const t of S.tx)if(t.cat===b.id){t.cat=a.id;ms.add(t.date.slice(0,7))}
+    for(const r of S.rules)if(r.cat===b.id)r.cat=a.id;
+    for(const c of S.cats)if(c.parent===b.id)c.parent=a.id;
+    if(!a.budget&&b.budget)a.budget=b.budget;
+    S.cats=S.cats.filter(c=>c!==b);n++}
+  if(n)touch('cfg',...ms);return n}
 const isFat=t=>/fatura|cart[aã]o de cr[eé]dito/i.test(t.desc||'');
 function sameAll(t){const k=nd(t.desc).replace(/\d+/g,'').trim();return S.tx.filter(u=>u.id!==t.id&&u.acc===t.acc&&!u.xfer&&Math.sign(u.amt)===Math.sign(t.amt)&&nd(u.desc).replace(/\d+/g,'').trim()===k)}
 function updTxXf(){const f=$('#txf');const t=S.tx.find(x=>x.id===editId);if(!t)return;const k=kindOf(f.cat.value);const fat=isFat({desc:f.desc.value})&&f.kind.value!=='r';const show=k==='t'||!!t.xfer||fat;$('#txxf').hidden=!show;if(!show)return;const out=f.kind.value!=='r';const p=pairOf(t);const cur=f.acc.value;const curA=S.accounts.find(a=>a.id===cur);
