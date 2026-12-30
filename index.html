@@ -666,7 +666,7 @@ function fillTx(){
   $('#txb').innerHTML=L.slice(0,500).map(t=>{const a=S.accounts.find(x=>x.id===t.acc);return`<tr><td>${dBR(t.date)}</td><td class="desc"><button class="lnk" data-act="edittx" data-id="${esc(t.id)}" title="Editar">${esc(t.desc)}</button>${xfTag(t)}</td><td><i class="dot" style="background:${a?bankCol(a):'#888'}"></i>${esc(a?a.name:'—')}</td><td><select class="csel cpk" data-ch="cat" data-id="${esc(t.id)}" aria-label="Categoria">${catOpts(t.cat)}</select></td><td class="r ${t.amt<0?'neg':'pos'}">${fmt(t.amt)}</td><td><button class="x" data-act="deltx" data-id="${esc(t.id)}" aria-label="Excluir lançamento">×</button></td></tr>`}).join('')||'<tr><td colspan="6" class="note">Nenhum lançamento encontrado.</td></tr>';
 }
 
-const RP={per:'6',acc:'',sub:'grp',gv:'m',gy:'',gk:'d',gsel:''};
+const RP={cta:'',per:'6',acc:'',sub:'grp',gv:'m',gy:'',gk:'d',gsel:''};
 const gpick={d:new Set(),r:new Set()};try{const g=JSON.parse(localStorage.getItem('orc-gpick')||'null');if(g){gpick.d=new Set(g.d||[]);gpick.r=new Set(g.r||[])}}catch(e){}
 const saveGp=()=>{try{localStorage.setItem('orc-gpick',JSON.stringify({d:[...gpick.d],r:[...gpick.r]}))}catch(e){}};
 const fmtK=n=>Math.abs(n)>=10000?'R$ '+(n/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' mil':fmt(n);
@@ -786,11 +786,28 @@ async function initDesk(){try{if(!window.claude||!window.claude.use)return;const
 /* ---------- relatórios de apoio ---------- */
 function payee(desc){let parts=String(desc).split(/\s+-\s+/).map(x=>x.trim()).filter(Boolean);if(parts.length>1&&/pix|boleto|transfer|compra|pagamento|d[eé]bito|\bted\b|\bdoc\b|valor adicionado/i.test(parts[0]))parts=parts.slice(1);let p=(parts[0]||String(desc)).replace(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/g,'').replace(/[•*]+/g,' ').replace(/\s+/g,' ').trim();return p.slice(0,60)||String(desc)}
 function vApoio(ms,L){
-  const subs=[['grp','Grupos por mês ou ano'],['comp','Comparativo com mês anterior'],['orc','Orçado × realizado'],['top','Maiores despesas'],['fav','Por favorecido'],['saldo','Evolução do saldo'],['pend','A classificar']];
+  const subs=[['cta','Contas de um grupo'],['grp','Grupos por mês ou ano'],['comp','Comparativo com mês anterior'],['orc','Orçado × realizado'],['top','Maiores despesas'],['fav','Por favorecido'],['saldo','Evolução do saldo'],['pend','A classificar']];
   const nM=ms.length;let body='';
   const rowE=t=>`<tr class="ed" data-act="edittx" data-id="${esc(t.id)}"><td>${dBR(t.date)}</td><td class="desc">${esc(t.desc)}</td><td>${esc(catLabel(t.cat))}</td><td>${esc(accName(t.acc))}</td><td class="r ${t.amt<0?'neg':'pos'}">${fmt(t.amt)}</td></tr>`;
   const txHead='<thead><tr><th>Data</th><th>Descrição</th><th>Grupo</th><th>Conta</th><th class="r">Valor</th></tr></thead>';
-  if(RP.sub==='grp'){
+  if(RP.sub==='cta'){
+    const used=new Set(L.map(t=>t.cat));const has=c=>used.has(c.id)||kids(c.id).some(k=>used.has(k.id));
+    const opts=['d','r'].map(k=>{const g=mains(k).filter(has);return g.length?`<optgroup label="${k==='d'?'Despesas':'Receitas'}">${g.map(c=>`<option value="${esc(c.id)}"${c.id===RP.cta?' selected':''}>${esc(c.name)} (todo o grupo)</option>${kids(c.id).filter(x=>used.has(x.id)).map(x=>`<option value="${esc(x.id)}"${x.id===RP.cta?' selected':''}>   └ ${esc(x.name)}</option>`).join('')}`).join('')}</optgroup>`:''}).join('');
+    const c=catById(RP.cta);
+    let inner='';
+    if(!c)inner='<p class="note" style="font-size:16px">Escolha acima o grupo ou a conta (subgrupo) que você quer ver. Exemplo: TAXAS BANCÁRIAS ou Bolsa Estágio.</p>';
+    else{const isG=!c.parent,ids=new Set([c.id,...(isG?kids(c.id).map(x=>x.id):[])]);const T=L.filter(t=>ids.has(t.cat)).sort((a,b)=>b.date.localeCompare(a.date));
+      const sg=c.kind==='r'?1:-1;const val=t=>sg*t.amt;const tot=T.reduce((a,t)=>a+val(t),0);
+      const byM={};for(const t of T){const m=t.date.slice(0,7);byM[m]=(byM[m]||0)+val(t)}const mx=Math.max(1,...ms.map(m=>Math.max(0,byM[m]||0)));
+      const nMov=ms.filter(m=>byM[m]).length||1;
+      let subT='';if(isG){const by={};for(const t of T){(by[t.cat]||(by[t.cat]={v:0,n:0})).v+=val(t);by[t.cat].n++}
+        const ks=Object.entries(by).sort((a,b)=>b[1].v-a[1].v);const smx=Math.max(1,...ks.map(x=>x[1].v));
+        subT=`<h4 style="margin:18px 0 6px;font-size:15px">Contas do grupo</h4>${ks.map(([id,o])=>`<div class="brow" data-act="ctapick" data-id="${esc(id)}" style="cursor:pointer"><span class="bn">${id===c.id?'(sem subgrupo)':esc((catById(id)||{}).name||'')}</span><span class="bv">${fmt(o.v)}</span><span class="bp"><span class="track"><b style="width:${o.v/smx*100}%;background:${esc(c.color||'var(--blue)')}"></b></span>${o.n} lanç. · ${tot?Math.round(o.v/tot*100):0}% · média ${fmt(o.v/nM)}/mês</span></div>`).join('')}`}
+      inner=`<div class="kpis" style="margin:12px 0"><div class="kpi"><span>Total no período</span><strong class="${c.kind==='r'?'pos':'neg'}">${fmt(tot)}</strong></div><div class="kpi"><span>Lançamentos</span><strong>${T.length}</strong></div><div class="kpi"><span>Média por mês</span><strong>${fmt(tot/nM)}</strong></div><div class="kpi"><span>Maior valor</span><strong>${T.length?fmt(Math.max(...T.map(val))):'—'}</strong></div></div>
+      <div class="panel"><h3 style="font-size:17px">${esc(c.name)} por mês</h3><div class="cols big" style="grid-template-columns:repeat(${ms.length},minmax(0,1fr))">${ms.map(m=>{const v=Math.max(0,byM[m]||0);return`<div class="col" title="${mShort(m)}: ${fmt(v)}"><div class="pair"><b class="${c.kind==='r'?'in':'out'}" style="width:60%;max-width:34px;height:${v/mx*100}%"></b></div><span>${mShort(m)}</span><small>${v?fmt(v).replace('R$ ',''):'—'}</small></div>`}).join('')}</div></div>
+      ${subT}<h4 style="margin:18px 0 6px;font-size:15px">Lançamentos (${T.length})</h4><table class="stack">${txHead}<tbody>${T.slice(0,500).map(rowE).join('')||'<tr><td colspan="5" class="note">Nenhum lançamento nesse período.</td></tr>'}</tbody>${T.length?`<tfoot><tr><td colspan="4"><b>Total</b></td><td class="r"><b>${fmt(tot)}</b></td></tr></tfoot>`:''}</table>`}
+    body=`<p class="note">Veja tudo o que foi lançado num grupo (ex.: TAXAS BANCÁRIAS) ou numa conta do grupo (ex.: Bolsa Estágio), no período e na conta bancária escolhidos acima.</p><label class="fld" style="max-width:520px">Grupo ou conta<select id="ctasel"><option value="">— escolha —</option>${opts}</select></label>${inner}`;
+  }else if(RP.sub==='grp'){
     const all=S.tx.filter(t=>(!RP.acc||t.acc===RP.acc)&&kindOf(t.cat)===RP.gk);
     const years=[...new Set(S.tx.map(t=>t.date.slice(0,4)))].sort();if(!years.length)years.push(todayS().slice(0,4));
     if(!RP.gy||!years.includes(RP.gy))RP.gy=years.includes(month.slice(0,4))?month.slice(0,4):years[years.length-1];
@@ -1117,6 +1134,7 @@ document.addEventListener('click',e=>{
   else if(a==='gpall'||a==='gpnone'){const p=gpick[RP.gk];if(a==='gpall')(window.__gpAvail||[]).forEach(x=>p.add(x));else p.clear();saveGp();const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(a==='print'){if(window.self!==window.top){toast('Aqui dentro do Claude a impressão é bloqueada. Abra o site financas.jpconsultoriacontabil.com.br para imprimir ou salvar em PDF.');return}document.body.classList.toggle('print-apoio',id==='apoio');setTimeout(()=>{try{window.print()}catch(err){toast('Não consegui abrir a impressão neste navegador.')}},50)}
   else if(a==='grpcopy'){try{navigator.clipboard.writeText(window.__grpCSV()).then(()=>toast('Tabela copiada: cole no Excel ou Google Planilhas'),()=>toast('Não consegui copiar neste navegador'))}catch(err){toast('Não consegui copiar neste navegador')}}
+  else if(a==='ctapick'){RP.cta=id;const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(a==='repsub'){RP.sub=id;render();const ap=$('#apoio');if(ap)ap.scrollIntoView({block:'start'})}
   else if(a==='repfav'){F.q=id;F.cat='';F.acc=RP.acc;F.all=RP.per!=='1';location.hash='#lancamentos'}
   else if(a==='install'){if(desk)desk.install.request().then(()=>initDesk(),()=>toast('A instalação não foi concluída.'))}
@@ -1193,6 +1211,7 @@ document.addEventListener('change',e=>{
   else if(el.name==='card'&&el.form&&el.form.id==='fatf'){const c=S.accounts.find(x=>x.id===el.value);const v=c?Math.max(0,-balance(c)):0;el.form.val.value=v?v.toFixed(2).replace('.',','):'';$('#fatinfo').textContent=c?'Fatura em aberto: '+fmt(v):''}
   else if(el.form&&el.form.id==='txf'&&['cat','kind','acc','other','desc'].includes(el.name)){if(el.name==='other')el.dataset.touched='1';updTxXf()}
   else if(el.form&&el.form.id==='parcf'){if(el.name==='date')fillParcFirst();updParc()}
+  else if(el.id==='ctasel'){RP.cta=el.value;const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(el.id==='gy'){RP.gy=el.value;RP.gsel='';const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(el.id==='rper'){RP.per=el.value;render()}
   else if(el.id==='racc'){RP.acc=el.value;render()}
