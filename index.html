@@ -666,7 +666,7 @@ function fillTx(){
   $('#txb').innerHTML=L.slice(0,500).map(t=>{const a=S.accounts.find(x=>x.id===t.acc);return`<tr><td>${dBR(t.date)}</td><td class="desc"><button class="lnk" data-act="edittx" data-id="${esc(t.id)}" title="Editar">${esc(t.desc)}</button>${xfTag(t)}</td><td><i class="dot" style="background:${a?bankCol(a):'#888'}"></i>${esc(a?a.name:'—')}</td><td><select class="csel cpk" data-ch="cat" data-id="${esc(t.id)}" aria-label="Categoria">${catOpts(t.cat)}</select></td><td class="r ${t.amt<0?'neg':'pos'}">${fmt(t.amt)}</td><td><button class="x" data-act="deltx" data-id="${esc(t.id)}" aria-label="Excluir lançamento">×</button></td></tr>`}).join('')||'<tr><td colspan="6" class="note">Nenhum lançamento encontrado.</td></tr>';
 }
 
-const RP={cta:'',per:'6',acc:'',sub:'grp',gv:'m',gy:'',gk:'d',gsel:''};
+const RP={gf:'',cta:'',per:'6',acc:'',sub:'grp',gv:'m',gy:'',gk:'d',gsel:''};
 const gpick={d:new Set(),r:new Set()};try{const g=JSON.parse(localStorage.getItem('orc-gpick')||'null');if(g){gpick.d=new Set(g.d||[]);gpick.r=new Set(g.r||[])}}catch(e){}
 const saveGp=()=>{try{localStorage.setItem('orc-gpick',JSON.stringify({d:[...gpick.d],r:[...gpick.r]}))}catch(e){}};
 const fmtK=n=>Math.abs(n)>=10000?'R$ '+(n/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' mil':fmt(n);
@@ -680,9 +680,10 @@ function donut(list,total,label){
   const segs=total>0?list.filter(x=>x.v>0).map(x=>{const len=x.v/total*C;const c=`<circle r="70" cx="100" cy="100" fill="none" stroke="${esc(x.color)}" stroke-width="34" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}"><title>${esc(x.name)}: ${fmt(x.v)}</title></circle>`;off+=len;return c}).join(''):'';
   return`<svg viewBox="0 0 200 200" class="donut" role="img" aria-label="${esc(label)} ${fmt(total)}"><circle r="70" cx="100" cy="100" fill="none" stroke="var(--soft)" stroke-width="34"/><g transform="rotate(-90 100 100)">${segs}</g><text x="100" y="94" text-anchor="middle" class="dl">${esc(label)}</text><text x="100" y="117" text-anchor="middle" class="dv">${fmtK(total)}</text></svg>`;
 }
+function gfSet(){if(!RP.gf)return null;const c=catById(RP.gf);if(!c){RP.gf='';return null}return new Set([c.id,...(c.parent?[]:kids(c.id).map(x=>x.id))])}
 function vRep(){
   const ms=repMonths(),set=new Set(ms),nM=ms.length;
-  const L=S.tx.filter(t=>set.has(t.date.slice(0,7))&&(!RP.acc||t.acc===RP.acc));
+  const gs=gfSet();const L=S.tx.filter(t=>set.has(t.date.slice(0,7))&&(!RP.acc||t.acc===RP.acc)&&(!gs||gs.has(t.cat)));
   const byCat={},byM={},byCM={},byAcc={};
   for(const m of ms)byM[m]={inc:0,exp:0};
   for(const t of L){const k=kindOf(t.cat);if(k==='t')continue;const v=k==='d'?-t.amt:t.amt,m=t.date.slice(0,7);
@@ -704,18 +705,22 @@ function vRep(){
   const perO=[['1','Mês selecionado'],['3','Últimos 3 meses'],['6','Últimos 6 meses'],['12','Últimos 12 meses'],['ano','Ano até o mês'],['tudo','Todo o período']].map(([v,l])=>`<option value="${v}"${RP.per===v?' selected':''}>${l}</option>`).join('');
   const accO='<option value="">Todas as contas</option>'+S.accounts.map(a=>`<option value="${esc(a.id)}"${RP.acc===a.id?' selected':''}>${esc(a.name)}</option>`).join('');
   const res=tR-tD;
+  const gfO='<option value="">Todos os grupos e contas</option>'+['d','r','t'].map(k=>{const g=mains(k);return g.length?`<optgroup label="${k==='d'?'Despesas':k==='r'?'Receitas':'Transferências e faturas'}">${g.map(c=>`<option value="${esc(c.id)}"${RP.gf===c.id?' selected':''}>${esc(c.name)} (todo o grupo)</option>${kids(c.id).map(x=>`<option value="${esc(x.id)}"${RP.gf===x.id?' selected':''}>   └ ${esc(x.name)}</option>`).join('')}`).join('')}</optgroup>`:''}).join('');
+  const gfc=RP.gf?catById(RP.gf):null;
+  let gfList='';if(gfc){const T=[...L].sort((a,b)=>b.date.localeCompare(a.date));const tot=T.reduce((a,t)=>a+t.amt,0);
+    gfList=`<section class="sec"><h3>Lançamentos de ${esc(gfc.name)} (${T.length})</h3><table class="stack"><thead><tr><th>Data</th><th>Descrição</th><th>Grupo</th><th>Conta</th><th class="r">Valor</th></tr></thead><tbody>${T.slice(0,500).map(t=>`<tr class="ed" data-act="edittx" data-id="${esc(t.id)}"><td>${dBR(t.date)}</td><td class="desc">${esc(t.desc)}</td><td>${esc(catLabel(t.cat))}</td><td>${esc(accName(t.acc))}</td><td class="r ${t.amt<0?'neg':'pos'}">${fmt(t.amt)}</td></tr>`).join('')||'<tr><td colspan="5" class="note">Nenhum lançamento nesse período.</td></tr>'}</tbody>${T.length?`<tfoot><tr><td colspan="4"><b>Total</b></td><td class="r"><b>${fmt(tot)}</b></td></tr></tfoot>`:''}</table></section>`}
   const now=new Date();
-  return`<div class="printonly printhead"><b>Orçamento pessoal · Relatório</b> · Período: ${per} · ${RP.acc?'Conta: '+esc(accName(RP.acc)):'Todas as contas'} · Gerado em ${pad(now.getDate())}/${pad(now.getMonth()+1)}/${now.getFullYear()}</div><section class="sec"><h2 class="headline" style="font-size:clamp(28px,3.8vw,42px)">${tD||tR?`Entraram ${fmt(tR)} e saíram ${fmt(tD)} de ${per}`:'Sem lançamentos neste período'}</h2>
-  <div class="rctl"><label class="fld">Período (até ${mName(month)})<select id="rper">${perO}</select></label><label class="fld">Conta bancária<select id="racc">${accO}</select></label><button class="ghost" data-act="repcopy">Copiar relatório (planilha)</button><button class="ghost" data-act="print">🖨 Imprimir / PDF</button></div>
+  return`<div class="printonly printhead"><b>Orçamento pessoal · Relatório</b> · Período: ${per} · ${RP.acc?'Conta: '+esc(accName(RP.acc)):'Todas as contas'}${gfc?' · Grupo/conta: '+esc(gfc.name):''} · Gerado em ${pad(now.getDate())}/${pad(now.getMonth()+1)}/${now.getFullYear()}</div><section class="sec"><h2 class="headline" style="font-size:clamp(28px,3.8vw,42px)">${gfc?esc(gfc.name)+': ':''}${tD||tR?`${tR?'entraram '+fmt(tR):''}${tR&&tD?' e ':''}${tD?'saíram '+fmt(tD):''} de ${per}`.replace(/^./,x=>gfc?x:x.toUpperCase()):(gfc&&L.length?`${fmt(Math.abs(L.reduce((a,t)=>a+t.amt,0)))} movimentados de ${per}`:'Sem lançamentos neste período')}</h2>
+  <div class="rctl"><label class="fld">Período (até ${mName(month)})<select id="rper">${perO}</select></label><label class="fld">Conta bancária<select id="racc">${accO}</select></label><label class="fld">Grupo ou conta<select id="rgf">${gfO}</select></label>${gfc?'<button class="ghost" data-act="rgfclr">✕ Limpar grupo</button>':''}<button class="ghost" data-act="repcopy">Copiar relatório (planilha)</button><button class="ghost" data-act="print">🖨 Imprimir / PDF</button></div>
   <div class="kpis"><div class="kpi"><span>Receitas</span><strong class="pos">${fmt(tR)}</strong></div><div class="kpi"><span>Despesas</span><strong class="neg">${fmt(tD)}</strong></div><div class="kpi"><span>Resultado</span><strong class="${res<0?'neg':'pos'}">${fmt(res)}</strong></div><div class="kpi"><span>${nM>1?'Média de despesas/mês':'Maior despesa'}</span><strong>${nM>1?fmt(tD/nM):esc(D[0]?D[0].name:'—')}</strong></div></div></section>
   <section class="sec grid2">${block(D,tD,'Despesas por grupo','despesas','Nenhuma despesa no período.')}${block(Rc,tR,'Receitas por grupo','receitas','Nenhuma receita no período.')}</section>
   <section class="sec grid2"><div class="panel"><h3>Receitas × despesas mês a mês</h3>${cols}</div><div class="panel"><h3>Resultado por mês</h3>${mtab}</div></section>
   ${D.length&&nM>1?`<section class="sec"><h3>Despesas por grupo em cada mês</h3>${heat(D,'var(--red)')}</section>`:''}
   ${Rc.length&&nM>1?`<section class="sec"><h3>Receitas por grupo em cada mês</h3>${heat(Rc,'var(--blue)')}</section>`:''}
-  <section class="sec"><h3>Por conta bancária</h3>${accRows||'<p class="note">Nenhuma conta.</p>'}<p class="note">Transferências entre contas e pagamentos de fatura não entram nesses totais.</p></section>${vApoio(ms,L)}`;
+  <section class="sec"><h3>Por conta bancária</h3>${accRows||'<p class="note">Nenhuma conta.</p>'}<p class="note">Transferências entre contas e pagamentos de fatura não entram nesses totais.</p></section>${gfList}${vApoio(ms,L)}`;
 }
 function repCSV(){
-  const ms=repMonths(),set=new Set(ms);const L=S.tx.filter(t=>set.has(t.date.slice(0,7))&&(!RP.acc||t.acc===RP.acc));
+  const ms=repMonths(),set=new Set(ms);const gs=gfSet();const L=S.tx.filter(t=>set.has(t.date.slice(0,7))&&(!RP.acc||t.acc===RP.acc)&&(!gs||gs.has(t.cat)));
   const by={};for(const t of L){const k=kindOf(t.cat);if(k==='t')continue;const v=k==='d'?-t.amt:t.amt;(by[t.cat]||(by[t.cat]={}))[t.date.slice(0,7)]=((by[t.cat]||{})[t.date.slice(0,7)]||0)+v}
   const n=v=>v.toFixed(2).replace('.',',');
   const rows=[['Tipo','Categoria',...ms.map(m=>mShort(m)+'/'+m.slice(0,4)),'Total'].join(';')];
@@ -1138,6 +1143,7 @@ document.addEventListener('click',e=>{
   else if(a==='gpall'||a==='gpnone'){const p=gpick[RP.gk];if(a==='gpall')(window.__gpAvail||[]).forEach(x=>p.add(x));else p.clear();saveGp();const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(a==='print'){if(window.self!==window.top){toast('Aqui dentro do Claude a impressão é bloqueada. Abra o site financas.jpconsultoriacontabil.com.br para imprimir ou salvar em PDF.');return}document.body.classList.toggle('print-apoio',id==='apoio');setTimeout(()=>{try{window.print()}catch(err){toast('Não consegui abrir a impressão neste navegador.')}},50)}
   else if(a==='grpcopy'){try{navigator.clipboard.writeText(window.__grpCSV()).then(()=>toast('Tabela copiada: cole no Excel ou Google Planilhas'),()=>toast('Não consegui copiar neste navegador'))}catch(err){toast('Não consegui copiar neste navegador')}}
+  else if(a==='rgfclr'){RP.gf='';render()}
   else if(a==='ctapick'){RP.cta=id;const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(a==='repsub'){RP.sub=id;render();const ap=$('#apoio');if(ap)ap.scrollIntoView({block:'start'})}
   else if(a==='repfav'){F.q=id;F.cat='';F.acc=RP.acc;F.all=RP.per!=='1';location.hash='#lancamentos'}
@@ -1219,6 +1225,7 @@ document.addEventListener('change',e=>{
   else if(el.id==='gy'){RP.gy=el.value;RP.gsel='';const y=window.scrollY;render();window.scrollTo(0,y)}
   else if(el.id==='rper'){RP.per=el.value;render()}
   else if(el.id==='racc'){RP.acc=el.value;render()}
+  else if(el.id==='rgf'){RP.gf=el.value;render()}
   else if(el.id==='fa'){F.acc=el.value;fillTx()}
   else if(el.id==='fc'){F.cat=el.value;fillTx()}
   else if(el.id==='fall'){F.all=el.checked;fillTx()}
